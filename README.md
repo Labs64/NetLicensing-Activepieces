@@ -1,30 +1,67 @@
-# NetLicensing for Activepieces
+<a href="https://netlicensing.io"><img src="https://netlicensing.io/img/netlicensing-stage-twitter.jpg" alt="Labs64 NetLicensing"></a>
 
-Official [Activepieces](https://www.activepieces.com) piece for
-[Labs64 NetLicensing](https://netlicensing.io): validate licenses and manage
-products, licensees and licenses in your flows, without code.
+# NetLicensing Piece for Activepieces
 
-- **61 actions** covering the NetLicensing REST API, plus **Custom API Call**
-- **1 trigger** for NetLicensing webhook events
-- Dropdowns for products, modules, templates, licensees, licenses and more
+Official [Activepieces](https://www.activepieces.com) piece for [Labs64 NetLicensing](https://netlicensing.io), a Licensing as a Service platform for software vendors.
+
+[![CI](https://github.com/Labs64/NetLicensing-Activepieces/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Labs64/NetLicensing-Activepieces/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Activepieces](https://img.shields.io/badge/Activepieces-NetLicensing-6E41E2)](#install)
+[![Wiki](https://img.shields.io/badge/Documentation-Wiki-AB6543.svg)](https://netlicensing.io/wiki/)
+
+Validate licenses in your flows, and manage products, customers and licenses without writing code. For example:
+
+| When | Actions |
+|---|---|
+| a customer pays in your shop or CRM | **Create Licensee**, then **Create License** |
+| you want a customer to buy or renew | **Create Token** of type Shop, then send the link by email |
+| your software needs a license check | **Validate Licensee** |
+| a payment is refunded | **Deactivate License** |
+| a license is running out | the **New Event** trigger with *Warning Level Changed* |
 
 ## Install
 
-The piece is not in the Activepieces piece library yet. On a self-hosted
-instance, a platform admin can upload it:
+The piece is not in the Activepieces piece library yet. On a self-hosted instance, a platform admin can upload it.
 
-```sh
-npm ci
-npm run build
+1. Build the archive. You need [Node.js](https://nodejs.org) 22.12 or later.
+
+   ```sh
+   git clone https://github.com/Labs64/NetLicensing-Activepieces.git
+   cd NetLicensing-Activepieces
+   npm ci
+   npm run build
+   ```
+
+2. In Activepieces, open **Platform Admin → Pieces → Install Piece**.
+3. Choose **Packed Archive (.tgz)** and select `dist/activepieces-piece-netlicensing-<version>.tgz`.
+
+## Quickstart
+
+Check whether a customer may use your product:
+
+1. Create an [API key](#connect) in the [NetLicensing Management Console](https://ui.netlicensing.io).
+2. Add the **NetLicensing** action **Validate Licensee** to a flow.
+3. Create a connection and paste the API key.
+4. Enter your customer's number in **Licensee Number**, for example `customer-42`.
+5. If NetLicensing should create unknown customers for you, choose the **Product**. Licensee auto-create must be enabled for it.
+6. Turn on **Dry Run**, so that the test saves nothing, and test the step.
+
+The step returns one entry per product module:
+
+```json
+{
+  "validations": {
+    "M001": { "productModuleNumber": "M001", "valid": true }
+  },
+  "ttl": "2026-12-13T00:00:00.000Z"
+}
 ```
 
-Then in Activepieces open **Platform Admin → Pieces → Install Piece**, choose
-**Packed Archive (.tgz)** and select `dist/activepieces-piece-netlicensing-<version>.tgz`.
+Which other fields a module returns depends on its [licensing model](https://netlicensing.io/wiki/licensing-models); some report `valid` per feature. Branch on `validations.M001.valid` with a **Router** step, and treat anything but `true` as not licensed.
 
 ## Connect
 
-Create an API key in the [NetLicensing Management Console](https://ui.netlicensing.io)
-(**Tokens**, type **API Key**). Never use your account password.
+Create an API key in the [NetLicensing Management Console](https://ui.netlicensing.io) (**Tokens**, type **API Key**). Never use your account password.
 
 | Field | Value |
 | --- | --- |
@@ -32,110 +69,133 @@ Create an API key in the [NetLicensing Management Console](https://ui.netlicensi
 | Base URL | keep the default; change it only for a dedicated, Enterprise or Agent endpoint |
 | Allow Unencrypted HTTP | off, unless a NetLicensing Agent in a trusted network has no https |
 
-Give each connection the least powerful
-[role](https://netlicensing.io/wiki/security) that works. Each action's
-description names the lowest role it needs.
+## API keys
+
+Give each connection the least powerful [API key role](https://netlicensing.io/wiki/security) that works. Each action's description names the role it needs, where the [REST API reference](https://netlicensing.io/wiki/restful-api) states one.
 
 | Role | For |
 | --- | --- |
 | `ROLE_APIKEY_LICENSEE` | validation, license transfer and shop links |
-| `ROLE_APIKEY_ANALYTICS` | also reading all entities |
-| `ROLE_APIKEY_OPERATION` | also changing licensees and licenses |
-| `ROLE_APIKEY_MAINTENANCE` | also changing products, modules and templates |
-| `ROLE_APIKEY_ADMIN` | everything, including the trigger |
+| `ROLE_APIKEY_ANALYTICS` | also reading and listing entities (not tokens, notifications or payment methods) and lookups |
+| `ROLE_APIKEY_OPERATION` | also changing licensees and licenses, obtaining bundles |
+| `ROLE_APIKEY_MAINTENANCE` | also changing products, modules, license templates and bundles |
+| `ROLE_APIKEY_ADMIN` | everything, including the trigger, tokens, notifications, payment methods and writing transactions |
 
 ## Actions
+
+61 actions cover the NetLicensing REST API, plus **Custom API Call**.
 
 | Resource | Actions |
 | --- | --- |
 | Product | Create, Get, List, Update, Delete, Resolve Promo Code |
 | Product Module | Create, Get, List, Update, Delete, Render Pricing Table |
 | License Template | Create, Get, List, Update, Delete |
-| Licensee | Create, Get, List, Update, Delete, Activate, Deactivate, Validate, Transfer Licenses |
+| Licensee (your customer) | Create, Get, List, Update, Delete, Activate, Deactivate, Validate, Transfer Licenses |
 | License | Create, Get, List, Update, Delete, Activate, Deactivate |
 | Bundle | Create, Get, List, Update, Delete, Obtain |
-| Token (shop link, API key, …) | Create, Get, List, Delete |
-| Transaction | Create, Get, List, Update, Send Order Confirmation (sends a real e-mail) |
+| Token (shop link, API key, action) | Create, Get, List, Delete |
+| Transaction | Create, Get, List, Update, Send Order Confirmation |
 | Notification (webhook) | Create, Get, List, Update, Delete |
 | Payment Method | Get, List, Update |
 | Report | Get |
 | Utility | List Countries, Currencies, License Types, Licensing Models |
 
-### How the forms behave
+**Send Order Confirmation** sends a real email.
 
-- **Update** changes only the fields you fill in. To clear a field, add it to
-  **Custom Properties** with an empty value.
-- **Custom Properties** sends any other property of the entity.
-- **List** returns 50 results unless you set **Limit** or **Return All**
-  (up to 10,000).
-- **Validate Licensee** returns `validations`, keyed by product module number,
-  and `ttl`. **Module Parameters** carries what some licensing models need,
-  such as a Session ID (Floating) or a Node Secret (Node-Locked). Use
-  **Dry Run** to check without saving anything.
-- **Custom API Call** takes a path below the Base URL, never a full URL, so the
-  API key cannot be sent elsewhere. POST parameters are sent form-encoded.
+## Trigger
 
-## Trigger: New Event
-
-Starts a flow on **License Created**, **Licensee Created**, **Warning Level
-Changed** or **Payment Transaction Processed**.
+**New Event** starts a flow on **License Created**, **Licensee Created**, **Warning Level Changed** or **Payment Transaction Processed**.
 
 - The connection needs an **Admin** API key.
-- Activepieces must be reachable from the internet over HTTPS. NetLicensing
-  refuses `localhost` and private network addresses.
-- Publishing the flow registers a notification named `Activepieces <flow id>`
-  with a random secret in its URL; disabling the flow removes it. Deliveries
-  without the secret start no run. A notification created by hand therefore
-  does not work with this trigger.
-- NetLicensing does not sign its notifications, so treat the body as untrusted:
-  before acting on it, read the entity again with a **Get** action.
+- Activepieces must be reachable from the internet over HTTPS. NetLicensing refuses `localhost` and private network addresses.
+- Publishing the flow registers a [notification](https://netlicensing.io/wiki/notifications) named `Activepieces <flow id>` with a random secret in its URL; disabling the flow removes it. Deliveries without the secret start no run. A notification created by hand therefore does not work with this trigger.
+- NetLicensing does not sign its notifications, so treat the body as untrusted: before acting on it, read the entity again with a **Get** action.
+- NetLicensing may not send *Licensee Created* for licensees created through its API.
+- NetLicensing does not guarantee delivery and may deliver a notification twice. Make steps that create or charge something safe to repeat.
 
-The output is `event`, `body`, `headers`, `query` and `receivedAt`.
+The output is `event`, `body`, `headers`, `query` and `receivedAt`. Numbers you are likely to need:
+
+| Value | Field |
+|---|---|
+| new licensee | `body.entities.Licensee[0].number` |
+| new license, and its licensee | `body.entities.License[0].number`, `body.entities.License[0].licensee` |
+| shop transaction | `body.entities.Transaction[0].number` |
+
+## Common tasks
+
+| To | Use | Set |
+|---|---|---|
+| check access | Validate Licensee | licensee number |
+| list a customer's licenses | List Licenses | **Licensee** |
+| sell a license after a payment | Create License | licensee and license template |
+| let a customer buy or renew | Create Token | **Token Type** `Shop` and licensee number, then send them the returned `shopURL` |
+| block a customer | Deactivate Licensee | licensee |
+| revoke one license or feature | Deactivate License | license |
+| give access back | Activate Licensee or Activate License | the same entity |
+| move licenses to another customer | Transfer Licenses | set **Marked for Transfer** on the source first |
+| sell several licenses at once | Obtain Bundle | bundle and licensee number |
+| check a promo code | Resolve Promo Code | product and promo code |
+
+A change takes effect the next time the customer validates. An application that caches the result keeps it until its `ttl`.
+
+## Validation
+
+Some licensing models need input. Add it under **Module Parameters**, with the number of the product module it applies to:
+
+| Licensing model | Parameters |
+|---|---|
+| Floating | Session ID and Action (`checkOut` or `checkIn`), both required; Max Checkout Validity in seconds |
+| Node-Locked | Node Secret, required when the module's secret mode is Client |
+| Pay-per-Use | Used Quantity (records uses) or Reserve Quantity, never both |
+
+**Dry Run** validates without saving anything. To save API calls, reuse a result until its `ttl`.
+
+## Working with fields
+
+- **Update** actions change only the fields you fill in. To clear a field, add it to **Custom Properties** with an empty value. **Remove All Volume Discounts** clears the discounts of a product.
+- **Custom Properties** sends your own properties, and any other property of the entity.
+- **List** returns 50 results unless you set **Limit** or **Return All** (up to 10,000). **Custom Filters** takes other filters as name and value.
+- Dropdowns show the first 1,000 entries; type to search. Licensee Number in **Validate Licensee** is free text.
+- **Delete** returns `{"deleted": true}`. **Force Cascade** also deletes everything that depends on the entity.
+- Dates are ISO 8601, such as `2026-10-30` or `2026-10-30T12:00:00Z`. A price above 0 needs a currency.
+- **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded.
+
+## Errors
+
+The step fails with NetLicensing's own message.
+
+| Status | Meaning |
+|---|---|
+| 400 | invalid request, or the entity does not exist |
+| 401, 403 | wrong API key, or its role is too limited. A 403 without a message means the request was blocked, for example for a local webhook address |
+| 402 | your plan does not include the operation |
+| 429 | too many requests at once; it says nothing about the license |
+
+Requests time out after 30 seconds. A 429 is retried twice, honouring `Retry-After` up to 30 seconds. Reads are also retried after network errors and 502, 503 and 504; writes are not, because they might apply twice.
+
+To make **Create License** safe to repeat, set **Number** to an ID of your source, such as the payment ID: a second attempt fails instead of creating another license.
 
 ## Security notes
 
-- The number of an API Key token *is* the key. **Get Token** and **List
-  Tokens** return it, and it then appears in the flow's run history. Tokens are
-  deliberately not offered in a dropdown.
-- Requests verify TLS certificates and time out after 30 seconds. HTTP 429 is
-  retried; gateway errors and network failures are retried for reads only.
+- The number of an API Key token *is* the key. **Get Token** and **List Tokens** return it, and it then appears in the flow's run history. Tokens are deliberately not offered in a dropdown.
+- Requests verify TLS certificates.
 
-## Develop
+## Related
 
-Node.js 22.12 or later, and Docker for the local instance.
+- [REST API reference](https://netlicensing.io/wiki/restful-api)
+- [NetLicensing node for n8n](https://github.com/Labs64/n8n-nodes-netlicensing)
+- [NetLicensing integration for Make](https://github.com/Labs64/NetLicensing-Make)
+- [NetLicensing integration for Zapier](https://github.com/Labs64/NetLicensing-Zapier)
+- [NetLicensing Client for JavaScript](https://github.com/Labs64/NetLicensingClient-javascript)
 
-```sh
-npm ci
-npm run check         # typecheck, unit tests, build, load the bundle
-npm run local:up      # Activepieces on http://localhost:8080
-npm run local:install # build and install the piece there
-npm run local:smoke   # end to end, against a stand-in for NetLicensing
-npm run local:down
-```
+## Contributing
 
-The sign-in for the local instance is in the generated `.env`. To try the
-trigger with the real service, expose port 8080 through an HTTPS tunnel, set
-`AP_FRONTEND_URL` in `.env` to that address, run `npm run local:up` again and
-publish the flow. A tunnel puts your local instance on the internet: close it
-when you are done.
+See [CONTRIBUTING](CONTRIBUTING.md).
 
-| Path | Contents |
-| --- | --- |
-| `src/lib/api/` | REST API: requests, responses, paging, errors, retries. No Activepieces imports |
-| `src/lib/actions/` | One action per operation, generated from `OPERATIONS`, and Custom API Call |
-| `src/lib/common/` | Form fields and dropdowns |
-| `src/lib/triggers/` | Webhook trigger |
-| `test/` | Unit tests with a fake `fetch` |
+## Bugs and Feedback
 
-To add an operation, add it to `OPERATIONS` and `executeOperation`, give it its
-fields, and add its request to the table in `test/actions.test.ts`. Action
-names are stored in users' flows: never rename a released one.
-
-## Resources
-
-- [NetLicensing REST API](https://netlicensing.io/wiki/restful-api)
-- [NetLicensing notifications](https://netlicensing.io/wiki/notifications)
+For bugs, questions and discussions please use the [GitHub Issues](https://github.com/Labs64/NetLicensing-Activepieces/issues).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache License 2.0](LICENSE). Built and maintained by [Labs64](https://www.labs64.com).
