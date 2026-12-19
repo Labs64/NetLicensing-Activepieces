@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@activepieces/pieces-framework": "0.32.0",
-    "@activepieces/shared": "0.95.1",
+    "@activepieces/shared": "0.96.2",
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
@@ -36,6 +36,7 @@
   },
   "overrides": {
     "expr-eval": "npm:expr-eval-fork@3.0.3",
-    "nanoid": "^3.3.20"
+    "nanoid": "^3.3.20",
+    "@activepieces/shared": "$@activepieces/shared"
   }
 }
