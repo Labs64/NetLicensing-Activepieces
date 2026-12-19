@@ -1,5 +1,6 @@
 import { PropertyType } from '@activepieces/pieces-framework';
 import { vi } from 'vitest';
+import { http } from '../src/lib/api/https';
 
 export const AUTH = { type: 'CUSTOM_AUTH', props: { apiKey: 'test-key' } };
 
@@ -18,10 +19,10 @@ export interface Reply {
   headers?: Record<string, string>;
 }
 
-/** Replaces fetch; each request takes the next reply, the last one repeats. */
+/** Replaces the HTTP client; each request takes the next reply, the last one repeats. */
 export function fakeFetch(...replies: Reply[]): Sent[] {
   const sent: Sent[] = [];
-  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+  vi.spyOn(http, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input);
     const form: Record<string, string[]> = {};
     for (const [k, v] of new URLSearchParams((init.body as string) ?? '')) (form[k] ??= []).push(v);
@@ -32,7 +33,7 @@ export function fakeFetch(...replies: Reply[]): Sent[] {
       form,
       headers: init.headers as Record<string, string>,
     });
-    const { status = 200, body = {}, headers } = replies[sent.length - 1] ?? replies.at(-1) ?? {};
+    const { status = 200, body = { infos: { info: [] } }, headers } = replies[sent.length - 1] ?? replies.at(-1) ?? {};
     const text = typeof body === 'string' ? body : JSON.stringify(body);
     return new Response(status === 204 ? null : text, { status, headers });
   });

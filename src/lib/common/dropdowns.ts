@@ -80,6 +80,7 @@ export function licenseTemplatesDropdown<R extends boolean>(params: DropdownPara
   return Property.MultiSelectDropdown({
     auth: netLicensingAuth,
     refreshers: [],
+    refreshOnSearch: true,
     ...params,
     options: optionsFor('licenseTemplate', 'list'),
   });

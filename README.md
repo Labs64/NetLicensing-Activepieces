@@ -132,7 +132,7 @@ The output is `event`, `body`, `headers`, `query` and `receivedAt`. Numbers you 
 | block a customer | Deactivate Licensee | licensee |
 | revoke one license or feature | Deactivate License | license |
 | give access back | Activate Licensee or Activate License | the same entity |
-| move licenses to another customer | Transfer Licenses | set **Marked for Transfer** on the source first |
+| move licenses to another customer | Transfer Licenses | set **Marked for Transfer** on the source first; NetLicensing then deletes the source |
 | sell several licenses at once | Obtain Bundle | bundle and licensee number |
 | check a promo code | Resolve Promo Code | product and promo code |
 
@@ -154,11 +154,11 @@ Some licensing models need input. Add it under **Module Parameters**, with the n
 
 - **Update** actions change only the fields you fill in. To clear a field, add it to **Custom Properties** with an empty value. **Remove All Volume Discounts** clears the discounts of a product.
 - **Custom Properties** sends your own properties, and any other property of the entity.
-- **List** returns 50 results unless you set **Limit** or **Return All** (up to 10,000). **Custom Filters** takes other filters as name and value.
+- **List** returns 50 results unless you set **Limit** or **Return All** (up to 10,000). **Custom Filters** takes other filters as name and value. If a field that narrows the list, such as **Licensee**, is filled from a step that returns nothing, the action fails instead of listing everything.
 - Dropdowns show the first 1,000 entries; type to search. Licensee Number in **Validate Licensee** is free text.
 - **Delete** returns `{"deleted": true}`. **Force Cascade** also deletes everything that depends on the entity.
 - Dates are ISO 8601, such as `2026-10-30` or `2026-10-30T12:00:00Z`. A price above 0 needs a currency.
-- **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded.
+- **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded, and an empty value clears a field. The secrets of trigger webhooks are masked in its answer.
 
 ## Errors
 
@@ -178,7 +178,8 @@ To make **Create License** safe to repeat, set **Number** to an ID of your sourc
 ## Security notes
 
 - The number of an API Key token *is* the key. **Get Token** and **List Tokens** return it, and it then appears in the flow's run history. Tokens are deliberately not offered in a dropdown.
-- Requests verify TLS certificates.
+- A payment method returns its number, whether it is active and its public properties (`paypal.subject`, `stripe.publishableKey`, `stripe.userId`). The keys that give access to your payment provider are left out.
+- Requests verify TLS certificates, also if other code in the same process has switched verification off. Redirects are not followed.
 
 ## Related
 

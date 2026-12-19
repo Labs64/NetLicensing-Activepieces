@@ -34,7 +34,7 @@ const SPECIAL: Record<string, [name: string, displayName: string, description: s
   'licensee:transfer': [
     'transfer_licenses',
     'Transfer Licenses',
-    'Move the licenses of another licensee to this one',
+    'Move the licenses of another licensee to this one. NetLicensing then deletes that other licensee',
   ],
   'bundle:obtain': [
     'obtain_bundle',
@@ -384,7 +384,7 @@ function propsFor(resource: string, operation: string): InputPropertyMap {
         sourceLicenseeNumber: Property.ShortText({
           displayName: 'Source Licensee Number',
           description:
-            'Licensee whose licenses move to the one above. It must be marked for transfer and belong to the same product.',
+            'Licensee whose licenses move to the one above. It must be marked for transfer and belong to the same product. NetLicensing then deletes that licensee.',
           required: true,
         }),
       };

@@ -266,3 +266,135 @@ describe('custom API call', () => {
     expect(await call({ path: 'product/x', failsafe: true })).toMatchObject({ status: 400 });
   });
 });
+
+describe('a payment method', () => {
+  const sent = items([
+    item('PaymentMethod', {
+      number: 'STRIPE',
+      active: 'true',
+      'stripe.accessToken': 'sk_secret',
+      'stripe.refreshToken': 'rt_secret',
+      'stripe.publishableKey': 'pk_public',
+      'stripe.userId': 'acct_1',
+      'paypal.subject': 'shop@example.com',
+    }),
+  ]);
+  const expected = {
+    number: 'STRIPE',
+    active: true,
+    'stripe.publishableKey': 'pk_public',
+    'stripe.userId': 'acct_1',
+    'paypal.subject': 'shop@example.com',
+  };
+
+  it.each(['get_payment_method', 'update_payment_method'])('gives no provider secrets to %s', async (name) => {
+    fakeFetch({ body: sent });
+    expect(await run(name, target)).toEqual(expected);
+  });
+
+  it('gives no provider secrets to the list', async () => {
+    fakeFetch({ body: sent });
+    expect(await run('list_payment_methods')).toEqual([expected]);
+  });
+});
+
+describe('a list scoped by a value that turns out empty', () => {
+  it.each<[string, Record<string, unknown>, string]>([
+    ['list_licenses', { licenseeNumber: '' }, 'Licensee'],
+    ['list_licenses', { licenseeNumber: null }, 'Licensee'],
+    ['list_licensees', { productNumber: '' }, 'Product'],
+    ['list_license_templates', { productModuleNumber: '' }, 'Product Module'],
+    ['list_tokens', { tokenType: '' }, 'Token Type'],
+    ['list_transactions', { shopOnly: '' }, 'Shop Only'],
+    ['list_licensees', { customFilters: { name: '' } }, 'name'],
+    ['list_licensees', { customFilters: { '': 'Ann' } }, 'Custom Filters'],
+  ])('stops %s with %j', async (name, values, label) => {
+    const sent = fakeFetch({});
+    await expect(run(name, values)).rejects.toThrow(`${label} is empty`);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('ignores a row of Custom Filters with nothing in it', async () => {
+    const sent = fakeFetch({});
+    await run('list_licensees', { customFilters: { '': '' } });
+    expect(sent[0].query['filter']).toBe('page=0;items=100');
+  });
+});
+
+describe('a blank row of Volume Discounts', () => {
+  it.each([[['']], [[null]], [[undefined]]])('%j leaves the discounts alone', async (discount) => {
+    const sent = fakeFetch({});
+    await run('update_product', { ...target, discount });
+    expect(sent[0].form).toEqual({});
+  });
+
+  it('is skipped next to a filled one', async () => {
+    const sent = fakeFetch({});
+    await run('update_product', { ...target, discount: ['', '1;EUR;1%'] });
+    expect(sent[0].form).toEqual({ discount: ['1;EUR;1%'] });
+  });
+});
+
+describe('a feature numbered "valid"', () => {
+  it('keeps the module result, and the feature in validList', async () => {
+    fakeFetch({
+      body: items([
+        {
+          ...item('ProductModuleValidation', { productModuleNumber: 'M1', valid: 'true' }),
+          list: [{ name: 'valid', property: [{ name: 'valid', value: 'false' }] }],
+        },
+      ]),
+    });
+    expect(await run('validate_licensee', target)).toMatchObject({
+      validations: { M1: { valid: true, validList: [{ valid: false }] } },
+    });
+  });
+});
+
+describe('transfer', () => {
+  it('says that the source licensee is deleted', () => {
+    expect(actions['transfer_licenses'].description).toContain('NetLicensing then deletes that');
+  });
+});
+
+describe('the License Templates of a bundle', () => {
+  it('can be searched', () => {
+    expect(actions['create_bundle'].props).toMatchObject({
+      licenseTemplateNumbers: { refreshOnSearch: true },
+    });
+  });
+});
+
+describe('custom API call with a webhook secret', () => {
+  const secret = 'ab'.repeat(32);
+  const endpoint = `https://ap.example/api/v1/webhooks/f1?secret=${secret}`;
+  const call = (values: Record<string, unknown>) => run('custom_api_call', values);
+
+  it.each([200, 400])('masks it in an answer with status %i', async (status) => {
+    fakeFetch({ status, body: items([item('Notification', { name: 'renamed', endpoint })]) });
+    const result = JSON.stringify(await call({ path: 'notification', failsafe: true }));
+    expect(result).toContain('?secret=***');
+    expect(result).not.toContain(secret);
+  });
+
+  it('masks it in the error message', async () => {
+    fakeFetch({ status: 400, body: { endpoint } });
+    await expect(call({ path: 'notification' })).rejects.not.toThrow(secret);
+  });
+
+  it('refuses to write the mask back', async () => {
+    const sent = fakeFetch({});
+    await expect(
+      call({ method: 'POST', path: 'notification/N', params: { endpoint: 'https://a.example/w?secret=***' } }),
+    ).rejects.toThrow('masked');
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe('custom API call with an empty value', () => {
+  it('sends it, which clears the field', async () => {
+    const sent = fakeFetch({});
+    await run('custom_api_call', { method: 'POST', path: 'licensee/C', params: { email: '', '': '' } });
+    expect(sent[0].form).toEqual({ email: [''] });
+  });
+});

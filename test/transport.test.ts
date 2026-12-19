@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { executeOperation } from '../src/lib/api/netlicensing';
+import { http } from '../src/lib/api/https';
 import { baseUrlOf, createSend, DEFAULT_BASE_URL } from '../src/lib/api/transport';
 import { netLicensingAuth } from '../src/lib/auth';
 import { error, fakeFetch } from './helpers';
@@ -56,9 +57,7 @@ describe('retries', () => {
   });
 
   it('explains a network failure without the API key', async () => {
-    vi.stubGlobal('fetch', async () => {
-      throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') });
-    });
+    vi.spyOn(http, 'fetch').mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
     await expect(get()).rejects.toThrow('Could not reach NetLicensing: getaddrinfo ENOTFOUND');
   });
 });
@@ -95,5 +94,26 @@ describe('connection check', () => {
   it('reports why it failed', async () => {
     fakeFetch({ status: 401, body: error('Bad credentials') });
     expect(await validate()).toMatchObject({ valid: false, error: expect.stringContaining('API key') });
+  });
+});
+
+describe('a successful answer', () => {
+  it.each([
+    ['a web page', '<html>Sign in</html>'],
+    ['other JSON', { ok: true }],
+    ['nothing', ''],
+  ])('that is %s is not a success', async (_what, body) => {
+    fakeFetch({ body });
+    await expect(executeOperation(send(), 'product', 'delete', { number: 'P' })).rejects.toThrow(
+      'not from NetLicensing',
+    );
+  });
+});
+
+describe('a 404 that is not from the API', () => {
+  it('points at the Base URL, not at a number', async () => {
+    fakeFetch({ status: 404, body: '<html></html>' });
+    await expect(get()).rejects.toThrow(/Check the Base URL/);
+    await expect(get()).rejects.not.toThrow(/number/);
   });
 });

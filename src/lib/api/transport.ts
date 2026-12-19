@@ -1,8 +1,9 @@
 /**
- * Sends API requests with Node's fetch. The Activepieces `httpClient` is not
- * used here because it turns off TLS certificate verification for the process,
- * and the API key travels with every request.
+ * Sends API requests with the client of `https.ts`, which verifies the server's
+ * certificate: the API key travels with every request. The Activepieces
+ * `httpClient` is not used because it turns verification off for the process.
  */
+import { http } from './https';
 import type { Send } from './netlicensing';
 
 export const DEFAULT_BASE_URL = 'https://go.netlicensing.io/core/v2/rest';
@@ -64,7 +65,7 @@ export function createSend(connection: Connection, sleep = pause): Send {
       let response: Response;
       let text: string;
       try {
-        response = await fetch(url, {
+        response = await http.fetch(url, {
           method,
           headers: {
             Authorization: authorization(connection.apiKey),

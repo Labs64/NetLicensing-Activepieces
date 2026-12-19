@@ -160,6 +160,16 @@ const RENAMED: Record<string, string> = { datecreated: 'dateCreated', dateclosed
 const TEXT =
   /^(number|name|aliases|description|version|licensingInfo|promoCode|parentfeature|parentFeature)$|(Number|Name)$/;
 
+// A payment method comes with the secrets of the payment provider, such as
+// stripe.accessToken, so only these are returned.
+const PUBLIC_PAYMENT = new Set([
+  'active',
+  'number',
+  'paypal.subject',
+  'stripe.publishableKey',
+  'stripe.userId',
+]);
+
 function convert(name: string, value: string | null): unknown {
   if ((value === 'true' || value === 'false') && !TEXT.test(name)) return value === 'true';
   if (value && NUMERIC.has(name) && Number.isFinite(Number(value))) return Number(value);
@@ -169,10 +179,13 @@ function convert(name: string, value: string | null): unknown {
 export function toEntity(item: Item): Entity {
   const out: Entity = {};
   for (const { name, value } of item.property ?? []) {
+    if (item.type === 'PaymentMethod' && !PUBLIC_PAYMENT.has(name)) continue;
     out[RENAMED[name] ?? name] = convert(name, value);
   }
   for (const list of item.list ?? []) {
-    const key = list.name ?? 'list';
+    const name = list.name ?? 'list';
+    // A property of the same name, such as a feature numbered "valid", keeps it.
+    const key = name in out && !Array.isArray(out[name]) ? `${name}List` : name;
     ((out[key] ??= []) as Entity[]).push(toEntity(list));
   }
   for (const key of ['events', 'licenseTemplateNumbers']) {
@@ -200,6 +213,18 @@ export function redactSecret(entity: Entity): Entity {
   return { ...entity, endpoint: endpoint.replace(/([?&]secret=)[^&]*/, '$1***') };
 }
 
+/** Hides the secrets of trigger webhooks in an answer of any shape. */
+export function redactSecrets(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return value.replace(/([?&]secret=)[0-9a-f]{64}(?![0-9a-f])/g, '$1***');
+  }
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, redactSecrets(entry)]),
+  );
+}
+
 /** Turns entity properties into request parameters. */
 export function toParams(properties: Record<string, unknown>): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
@@ -223,6 +248,7 @@ export function toParams(properties: Record<string, unknown>): Record<string, st
 const BLOCKED =
   'The request was blocked before it reached the API, for example because a webhook address points to localhost or a private network';
 const CHECK_NUMBER = 'Check that the number entered exists';
+const CHECK_BASE_URL = 'Check the Base URL of the connection';
 const NOT_FOUND = /not found|does not exist/i;
 
 /** What to do about the statuses whose message alone does not say it. */
@@ -253,14 +279,26 @@ async function call(send: Send, request: ApiRequest): Promise<Body> {
   if (status >= 400 || failed) {
     const message = (failed ?? infos[0])?.value ?? `NetLicensing request failed (HTTP ${status})`;
     // A 403 without a message comes from the firewall in front of the API, not from a key role.
+    // A 404 without a message is not from the API, which also explains its own.
     const hint =
       status === 403 && infos.length === 0
         ? BLOCKED
-        : errorHint(status, retryAfter) ||
+        : status === 404 && infos.length === 0
+          ? CHECK_BASE_URL
+          : errorHint(status, retryAfter) ||
           (status === 404 || (status === 400 && NOT_FOUND.test(message)) ? CHECK_NUMBER : '');
     throw new NetLicensingError(hint ? `${message}. ${hint}` : message, status, infos);
   }
-  return parsed ?? {};
+  // Delete and transfer answer 204 without content. Anything else that is not a
+  // response of the API, such as a sign-in page of a proxy, did nothing.
+  const answered = typeof parsed === 'object' && !!(parsed?.infos || parsed?.items);
+  if (status !== 204 && !answered) {
+    throw new NetLicensingError(
+      `The answer (HTTP ${status}) is not from NetLicensing. ${CHECK_BASE_URL}`,
+      status,
+    );
+  }
+  return parsed || {};
 }
 
 const itemsOf = (body: Body, type: string): Entity[] =>
@@ -573,6 +611,12 @@ export function buildProperties(
     if (name) out[name] = value ?? '';
   }
   Object.assign(out, compact(typed));
+  // A blank row of Volume Discounts is not an instruction to remove them all.
+  if (Array.isArray(out['discount'])) {
+    const rows = out['discount'].filter((row) => !isBlank(row));
+    if (rows.length > 0) out['discount'] = rows;
+    else delete out['discount'];
+  }
   // The API name has a dot, which a form field name should not carry.
   if ('paypalSubject' in out) {
     out['paypal.subject'] = out['paypalSubject'];

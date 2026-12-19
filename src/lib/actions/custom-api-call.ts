@@ -3,7 +3,7 @@
  * absolute URL, and cannot send the form-encoded bodies NetLicensing expects.
  */
 import { createAction, Property } from '@activepieces/pieces-framework';
-import { compact, toParams, type ApiRequest, type Send } from '../api/netlicensing';
+import { redactSecrets, toParams, type ApiRequest, type Send } from '../api/netlicensing';
 import { netLicensingAuth, sendFor } from '../auth';
 
 export async function customRequest(
@@ -19,11 +19,16 @@ export async function customRequest(
       'Enter a path below the Base URL, for example product. Put query parameters in Parameters.',
     );
   }
+  // An empty value is sent, which clears a field; a row without a name is not.
+  const named = Object.fromEntries(Object.entries(params).filter(([name]) => name));
+  if (Object.values(named).some((value) => String(value).includes('secret=***'))) {
+    throw new Error('A value holds a masked webhook secret (***). Enter the full address');
+  }
   // "once": a GET such as sendorderconfirmation has a side effect and must not be repeated.
   const { status, body } = await send({
     method,
     path: relative,
-    params: toParams(compact(params)),
+    params: toParams(named),
     once: true,
   });
   let parsed = body;
@@ -32,6 +37,7 @@ export async function customRequest(
   } catch {
     // Not JSON, for example a rendered pricing table.
   }
+  parsed = redactSecrets(parsed);
   if (status >= 400 && !failsafe) {
     throw new Error(`NetLicensing request failed (HTTP ${status}): ${JSON.stringify(parsed)}`);
   }
@@ -60,7 +66,8 @@ export const customApiCall = createAction({
     }),
     params: Property.Object({
       displayName: 'Parameters',
-      description: 'Query parameters for GET and DELETE, form fields for POST',
+      description:
+        'Query parameters for GET and DELETE, form fields for POST. An empty value is sent, which clears a field.',
       required: false,
     }),
     failsafe: Property.Checkbox({
