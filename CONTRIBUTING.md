@@ -17,6 +17,10 @@ The sign-in for the local instance is in the generated `.env`; do not commit it.
 
 To try the trigger with the real service, expose port 8080 through an HTTPS tunnel, set `AP_FRONTEND_URL` in `.env` to that address, run `npm run local:up` again and publish the flow. A tunnel puts your local instance on the internet: close it when you are done.
 
+## Dependency overrides
+
+`@activepieces/shared` pins versions with known vulnerabilities, and the build inlines them into the piece. `overrides` in `package.json` replaces them: `expr-eval`, which has no fixed release, with [`expr-eval-fork`](https://www.npmjs.com/package/expr-eval-fork), and `nanoid` with a patched version. Remove an override once `shared` no longer needs it.
+
 ## Layout
 
 | Path | Contents |
