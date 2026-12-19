@@ -1,0 +1,76 @@
+/**
+ * Not the shared `createCustomApiCallAction`: that one adds the API key to any
+ * absolute URL, and cannot send the form-encoded bodies NetLicensing expects.
+ */
+import { createAction, Property } from '@activepieces/pieces-framework';
+import { compact, toParams, type ApiRequest, type Send } from '../api/netlicensing';
+import { netLicensingAuth, sendFor } from '../auth';
+
+export async function customRequest(
+  send: Send,
+  method: ApiRequest['method'],
+  path: string,
+  params: Record<string, unknown>,
+  failsafe: boolean,
+) {
+  const relative = path.trim().replace(/^\/+/, '');
+  if (!relative || /^[a-z][a-z0-9+.-]*:/i.test(relative) || /[?#\\]/.test(relative)) {
+    throw new Error(
+      'Enter a path below the Base URL, for example product. Put query parameters in Parameters.',
+    );
+  }
+  // "once": a GET such as sendorderconfirmation has a side effect and must not be repeated.
+  const { status, body } = await send({
+    method,
+    path: relative,
+    params: toParams(compact(params)),
+    once: true,
+  });
+  let parsed = body;
+  try {
+    if (typeof body === 'string' && body) parsed = JSON.parse(body);
+  } catch {
+    // Not JSON, for example a rendered pricing table.
+  }
+  if (status >= 400 && !failsafe) {
+    throw new Error(`NetLicensing request failed (HTTP ${status}): ${JSON.stringify(parsed)}`);
+  }
+  return { status, body: parsed };
+}
+
+export const customApiCall = createAction({
+  auth: netLicensingAuth,
+  name: 'custom_api_call',
+  displayName: 'Custom API Call',
+  description: 'Call any endpoint of the NetLicensing REST API.',
+  audience: 'human',
+  props: {
+    method: Property.StaticDropdown<ApiRequest['method'], true>({
+      displayName: 'Method',
+      required: true,
+      defaultValue: 'GET',
+      options: {
+        options: (['GET', 'POST', 'DELETE'] as const).map((m) => ({ label: m, value: m })),
+      },
+    }),
+    path: Property.ShortText({
+      displayName: 'Path',
+      description: 'Relative to the Base URL of the connection, for example product or licensee/I123',
+      required: true,
+    }),
+    params: Property.Object({
+      displayName: 'Parameters',
+      description: 'Query parameters for GET and DELETE, form fields for POST',
+      required: false,
+    }),
+    failsafe: Property.Checkbox({
+      displayName: 'No Error on Failure',
+      required: false,
+      defaultValue: false,
+    }),
+  },
+  async run({ auth, propsValue }) {
+    const { method, path, params, failsafe } = propsValue;
+    return await customRequest(sendFor(auth), method, path, params ?? {}, failsafe === true);
+  },
+});

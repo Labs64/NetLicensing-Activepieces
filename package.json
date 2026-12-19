@@ -1,0 +1,37 @@
+{
+  "name": "@activepieces/piece-netlicensing",
+  "version": "0.1.0",
+  "description": "Labs64 NetLicensing piece for Activepieces",
+  "license": "Apache-2.0",
+  "author": "Labs64",
+  "homepage": "https://netlicensing.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Labs64/NetLicensing-Activepieces.git"
+  },
+  "type": "commonjs",
+  "private": true,
+  "main": "./src/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run verify",
+    "verify": "node scripts/verify.mjs",
+    "local:up": "node scripts/env.mjs && docker compose up -d",
+    "local:install": "npm run build && node scripts/install.mjs",
+    "local:down": "docker compose down",
+    "local:smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@activepieces/pieces-framework": "0.32.0",
+    "@activepieces/shared": "0.95.1",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

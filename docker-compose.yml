@@ -1,0 +1,39 @@
+# A local Activepieces for trying the piece. Not a production setup.
+# `npm run local:up` writes .env with generated secrets and starts it.
+name: netlicensing-activepieces
+
+services:
+  # API and worker in one container: the worker then reaches the API on
+  # loopback, whatever AP_FRONTEND_URL says (for example a tunnel).
+  activepieces:
+    image: ghcr.io/activepieces/activepieces:${AP_VERSION:-0.95.0}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - '127.0.0.1:${AP_PORT:-8080}:80'
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - cache:/usr/src/app/cache
+    depends_on:
+      - postgres
+      - redis
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg14
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${AP_POSTGRES_DATABASE}
+      - POSTGRES_USER=${AP_POSTGRES_USERNAME}
+      - POSTGRES_PASSWORD=${AP_POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  redis:
+    image: redis:7.0.7
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+
+volumes:
+  cache:
+  postgres_data:
+  redis_data:

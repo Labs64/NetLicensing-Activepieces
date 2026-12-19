@@ -1,0 +1,99 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { executeOperation } from '../src/lib/api/netlicensing';
+import { baseUrlOf, createSend, DEFAULT_BASE_URL } from '../src/lib/api/transport';
+import { netLicensingAuth } from '../src/lib/auth';
+import { error, fakeFetch } from './helpers';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const send = () => createSend({ apiKey: 'k' }, async () => undefined);
+const get = (params = {}) =>
+  executeOperation(send(), 'product', 'get', { number: 'P', ...params });
+
+describe('base URL', () => {
+  it('defaults, and drops trailing slashes', () => {
+    expect(baseUrlOf({})).toBe(DEFAULT_BASE_URL);
+    expect(baseUrlOf({ baseUrl: ' https://x.example/rest// ' })).toBe('https://x.example/rest');
+  });
+
+  it('refuses http unless allowed, and anything else', () => {
+    expect(() => baseUrlOf({ baseUrl: 'http://x.example' })).toThrow('unencrypted');
+    expect(baseUrlOf({ baseUrl: 'http://x.example', allowHttp: true })).toBe('http://x.example');
+    expect(() => baseUrlOf({ baseUrl: 'ftp://x.example', allowHttp: true })).toThrow('https://');
+    expect(() => baseUrlOf({ baseUrl: 'x.example' })).toThrow('not a valid URL');
+  });
+});
+
+describe('retries', () => {
+  it('repeats a 429 for POST too', async () => {
+    const sent = fakeFetch({ status: 429, headers: { 'retry-after': '1' } }, {});
+    await executeOperation(send(), 'product', 'update', { number: 'P' });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('repeats a gateway error for GET only', async () => {
+    const sent = fakeFetch({ status: 503 }, {});
+    await get();
+    expect(sent).toHaveLength(2);
+
+    const posted = fakeFetch({ status: 503 });
+    await expect(executeOperation(send(), 'product', 'update', { number: 'P' })).rejects.toThrow('503');
+    expect(posted).toHaveLength(1);
+  });
+
+  it('never repeats sending an e-mail after a gateway error', async () => {
+    const sent = fakeFetch({ status: 502 });
+    await expect(
+      executeOperation(send(), 'transaction', 'sendOrderConfirmation', { number: 'T' }),
+    ).rejects.toThrow();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('leaves a long wait to the flow', async () => {
+    const sent = fakeFetch({ status: 429, headers: { 'retry-after': '3600' } });
+    await expect(get()).rejects.toThrow('Retry after 3600 seconds');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('explains a network failure without the API key', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') });
+    });
+    await expect(get()).rejects.toThrow('Could not reach NetLicensing: getaddrinfo ENOTFOUND');
+  });
+});
+
+describe('errors', () => {
+  it.each([
+    [401, error('Bad credentials'), 'Bad credentials. Check the API key'],
+    [403, error('Forbidden'), 'role of the API key'],
+    [403, '<html></html>', 'blocked before it reached the API'],
+    [400, error('Product not found'), 'Check that the number entered exists'],
+  ])('HTTP %i', async (status, body, message) => {
+    fakeFetch({ status, body });
+    await expect(get()).rejects.toThrow(message);
+  });
+
+  it('accepts an empty 204 on delete', async () => {
+    fakeFetch({ status: 204 });
+    expect(await executeOperation(send(), 'token', 'delete', { number: 'T' })).toEqual({
+      deleted: true,
+    });
+  });
+});
+
+describe('connection check', () => {
+  const validate = () =>
+    netLicensingAuth.validate!({ auth: { apiKey: 'k' } as never, server: {} as never });
+
+  it('lists one page of products', async () => {
+    const sent = fakeFetch({});
+    expect(await validate()).toEqual({ valid: true });
+    expect(sent[0].path).toBe('product');
+  });
+
+  it('reports why it failed', async () => {
+    fakeFetch({ status: 401, body: error('Bad credentials') });
+    expect(await validate()).toMatchObject({ valid: false, error: expect.stringContaining('API key') });
+  });
+});
