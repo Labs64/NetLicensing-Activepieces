@@ -49,6 +49,7 @@ export async function registerNotification(
   webhookUrl: string,
   wanted: unknown[],
 ): Promise<Registration> {
+  if (wanted.length === 0) throw new Error('Select at least one event');
   const secret = randomBytes(32).toString('hex');
   let created: Entity;
   try {
@@ -81,11 +82,10 @@ function secretMatches(received: unknown, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The standard payload's event, or a plain event field of a custom one. */
-function eventName(body: Record<string, unknown>): string | undefined {
+/** Where the standard payload names the event. */
+function eventName(body: Record<string, unknown>): unknown {
   const entities = body['entities'] as { Event?: Array<{ name?: unknown }> } | undefined;
-  const found = [entities?.Event?.[0]?.name, body['event'], body['eventType'], body['type']];
-  return found.find((value): value is string => typeof value === 'string' && value !== '');
+  return entities?.Event?.[0]?.name;
 }
 
 export interface Delivery {
@@ -100,10 +100,10 @@ export function readDelivery(payload: Delivery, secret: string, wanted: unknown[
   if (!secretMatches(received, secret)) return [];
   const body = (payload.body ?? {}) as Record<string, unknown>;
   const event = eventName(body);
-  if (event && wanted.length > 0 && !wanted.includes(event)) return [];
+  if (!wanted.includes(event)) return [];
   return [
     {
-      event: event ?? null,
+      event,
       body,
       headers: payload.headers,
       query,
@@ -117,10 +117,10 @@ export const netLicensingEvent = createTrigger({
   name: 'netlicensing_event',
   displayName: 'New Event',
   description:
-    'Fires when NetLicensing sends an event, such as a new license. Needs an API key with the Admin role and a public HTTPS address.',
+    'Fires when NetLicensing sends an event, such as a new license. It may not send Licensee Created for licensees created through its API. Needs an API key with the Admin role and a public HTTPS address.',
   aiMetadata: {
     description:
-      'Fires when NetLicensing reports one of the chosen events: a new licensee, a new license, a changed warning level or a processed payment transaction. Each run carries one event with the notification body.',
+      'Fires when NetLicensing reports one of the chosen events: a new licensee, a new license, a changed warning level or a processed payment transaction. NetLicensing may not report licensees created through its API. Each run carries one event with the notification body.',
   },
   type: TriggerStrategy.WEBHOOK,
   props: {

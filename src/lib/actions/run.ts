@@ -5,6 +5,7 @@ import {
   executeOperation,
   groupModuleParameters,
   listItems,
+  MAX_RESULTS,
   type Send,
 } from '../api/netlicensing';
 
@@ -59,6 +60,7 @@ export async function runList(send: Send, resource: string, operation: string, v
   );
   const max = returnAll ? Infinity : Number(limit ?? DEFAULT_LIMIT);
   if (!(max >= 1)) throw new Error('Limit must be 1 or more');
+  if (!returnAll && max > MAX_RESULTS) throw new Error('Limit can be at most 10,000');
   return await listItems(send, resource, operation, filter, max);
 }
 

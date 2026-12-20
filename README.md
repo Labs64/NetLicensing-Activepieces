@@ -44,7 +44,7 @@ Check whether a customer may use your product:
 3. Create a connection and paste the API key.
 4. Enter your customer's number in **Licensee Number**, for example `customer-42`.
 5. If NetLicensing should create unknown customers for you, choose the **Product**. Licensee auto-create must be enabled for it.
-6. Turn on **Dry Run**, so that the test saves nothing, and test the step.
+6. Turn on **Dry Run**, so that the test starts no trial and uses no quota, and test the step. An unknown customer is still created if you chose a product in step 5.
 
 The step returns one entry per product module:
 
@@ -56,6 +56,8 @@ The step returns one entry per product module:
   "ttl": "2026-12-13T00:00:00.000Z"
 }
 ```
+
+It also returns `licensee` and `infos` (messages, such as warnings) when NetLicensing sends them. On the demo account it sent the licensee with **For Offline Use**, not for a plain dry run.
 
 Which other fields a module returns depends on its [licensing model](https://netlicensing.io/wiki/licensing-models); some report `valid` per feature. Branch on `validations.M001.valid` with a **Router** step, and treat anything but `true` as not licensed.
 
@@ -71,12 +73,12 @@ Create an API key in the [NetLicensing Management Console](https://ui.netlicensi
 
 ## API keys
 
-Give each connection the least powerful [API key role](https://netlicensing.io/wiki/security) that works. Each action's description names the role it needs, where the [REST API reference](https://netlicensing.io/wiki/restful-api) states one.
+Give each connection the least powerful [API key role](https://netlicensing.io/wiki/security) that works. Each action's description names the role it needs.
 
 | Role | For |
 | --- | --- |
-| `ROLE_APIKEY_LICENSEE` | validation, license transfer and shop links |
-| `ROLE_APIKEY_ANALYTICS` | also reading and listing entities (not tokens, notifications or payment methods) and lookups |
+| `ROLE_APIKEY_LICENSEE` | validation, license transfer, promo codes, Shop and Action tokens, reading products and licenses, getting a licensee |
+| `ROLE_APIKEY_ANALYTICS` | also reading and listing the other entities (not tokens, notifications or payment methods), lookups, reports, pricing tables and order confirmations |
 | `ROLE_APIKEY_OPERATION` | also changing licensees and licenses, obtaining bundles |
 | `ROLE_APIKEY_MAINTENANCE` | also changing products, modules, license templates and bundles |
 | `ROLE_APIKEY_ADMIN` | everything, including the trigger, tokens, notifications, payment methods and writing transactions |
@@ -102,6 +104,8 @@ Give each connection the least powerful [API key role](https://netlicensing.io/w
 
 **Send Order Confirmation** sends a real email.
 
+AI agents cannot call the token actions, **Delete**, **Transfer Licenses**, **Create** and **Update Notification**, **Update Payment Method** or **Custom API Call**: these hand out keys, decide where data and payments go, or destroy records. In a flow they work as usual.
+
 ## Trigger
 
 **New Event** starts a flow on **License Created**, **Licensee Created**, **Warning Level Changed** or **Payment Transaction Processed**.
@@ -111,6 +115,7 @@ Give each connection the least powerful [API key role](https://netlicensing.io/w
 - Publishing the flow registers a [notification](https://netlicensing.io/wiki/notifications) named `Activepieces <flow id>` with a random secret in its URL; disabling the flow removes it. Deliveries without the secret start no run. A notification created by hand therefore does not work with this trigger.
 - NetLicensing does not sign its notifications, so treat the body as untrusted: before acting on it, read the entity again with a **Get** action.
 - NetLicensing may not send *Licensee Created* for licensees created through its API.
+- A delivery whose body does not name one of the chosen events in `entities.Event[0].name` starts no run.
 - NetLicensing does not guarantee delivery and may deliver a notification twice. Make steps that create or charge something safe to repeat.
 
 The output is `event`, `body`, `headers`, `query` and `receivedAt`. Numbers you are likely to need:
@@ -148,14 +153,15 @@ Some licensing models need input. Add it under **Module Parameters**, with the n
 | Node-Locked | Node Secret, required when the module's secret mode is Client |
 | Pay-per-Use | Used Quantity (records uses) or Reserve Quantity, never both |
 
-**Dry Run** validates without saving anything. To save API calls, reuse a result until its `ttl`.
+**Dry Run** checks without starting trials or using sessions or quota. NetLicensing still creates an unknown licensee if **Product** allows it: leave that empty to save nothing. To save API calls, reuse a result until its `ttl`.
 
 ## Working with fields
 
 - **Update** actions change only the fields you fill in. To clear a field, add it to **Custom Properties** with an empty value. **Remove All Volume Discounts** clears the discounts of a product.
 - **Custom Properties** sends your own properties, and any other property of the entity.
-- **List** returns 50 results unless you set **Limit** or **Return All** (up to 10,000). **Custom Filters** takes other filters as name and value. If a field that narrows the list, such as **Licensee**, is filled from a step that returns nothing, the action fails instead of listing everything.
-- Dropdowns show the first 1,000 entries; type to search. Licensee Number in **Validate Licensee** is free text.
+- **List** returns 50 results unless you set **Limit** or **Return All** (up to 10,000). **Limit** can be at most 10,000. If a field that narrows the list, such as **Licensee**, is filled from a step that returns nothing, the action fails instead of listing everything.
+- **Custom Filters** takes name and value pairs. NetLicensing applies only a few filters and ignores the others: `active` (not for license templates, transactions, tokens or payment methods), `tokenType` for tokens, and the parent numbers, such as `productNumber`. The step matches every other name itself, against the value NetLicensing sends, such as `49.90`; it then reads the list 100 entries at a time, so it costs more requests, and it stops after 10,000 entries.
+- Dropdowns need a key that may list those records (see the table above); otherwise map the number. They show the first 1,000 entries; type to search. Licensee Number in **Validate Licensee** is free text.
 - **Delete** returns `{"deleted": true}`. **Force Cascade** also deletes everything that depends on the entity.
 - Dates are ISO 8601, such as `2026-10-30` or `2026-10-30T12:00:00Z`. A price above 0 needs a currency.
 - **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded, and an empty value clears a field. The secrets of trigger webhooks are masked in its answer.
@@ -171,13 +177,13 @@ The step fails with NetLicensing's own message.
 | 402 | your plan does not include the operation |
 | 429 | too many requests at once; it says nothing about the license |
 
-Requests time out after 30 seconds. A 429 is retried twice, honouring `Retry-After` up to 30 seconds. Reads are also retried after network errors and 502, 503 and 504; writes are not, because they might apply twice.
+Requests time out after 30 seconds. A 429 is retried only if `Retry-After` is 30 seconds or less. NetLicensing sends 300 seconds, so the step fails and says how long to wait; use the retry settings of your flow. Reads are also retried after network errors and 502, 503 and 504; writes are not, because they might apply twice.
 
 To make **Create License** safe to repeat, set **Number** to an ID of your source, such as the payment ID: a second attempt fails instead of creating another license.
 
 ## Security notes
 
-- The number of an API Key token *is* the key. **Get Token** and **List Tokens** return it, and it then appears in the flow's run history. Tokens are deliberately not offered in a dropdown.
+- The number of an API Key token *is* the key. **Create**, **Get** and **List Tokens** return it, and it then appears in the flow's run history. Tokens are deliberately not offered in a dropdown, and their private key is left out of the output.
 - A payment method returns its number, whether it is active and its public properties (`paypal.subject`, `stripe.publishableKey`, `stripe.userId`). The keys that give access to your payment provider are left out.
 - Requests verify TLS certificates, also if other code in the same process has switched verification off. Redirects are not followed.
 

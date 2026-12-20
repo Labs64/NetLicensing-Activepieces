@@ -180,6 +180,8 @@ export function toEntity(item: Item): Entity {
   const out: Entity = {};
   for (const { name, value } of item.property ?? []) {
     if (item.type === 'PaymentMethod' && !PUBLIC_PAYMENT.has(name)) continue;
+    // The signing key of an API key token stays out of the run history.
+    if (item.type === 'Token' && name === 'privateKey') continue;
     out[RENAMED[name] ?? name] = convert(name, value);
   }
   for (const list of item.list ?? []) {
@@ -230,16 +232,15 @@ export function toParams(properties: Record<string, unknown>): Record<string, st
   const out: Record<string, string | string[]> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || value === null) continue;
-    const name = key === 'dateCreated' || key === 'dateClosed' ? key.toLowerCase() : key;
     // A product takes one "discount" parameter per volume discount.
-    if (name === 'discount' && Array.isArray(value)) {
+    if (key === 'discount' && Array.isArray(value)) {
       const discounts = value.map(String).filter(Boolean);
       // An empty value clears the discounts; leaving the parameter out would keep them.
-      out[name] = discounts.length > 0 ? discounts : '';
+      out[key] = discounts.length > 0 ? discounts : '';
     } else if (Array.isArray(value)) {
-      out[name] = value.join(',');
+      out[key] = value.join(',');
     } else {
-      out[name] = typeof value === 'object' ? JSON.stringify(value) : String(value);
+      out[key] = typeof value === 'object' ? JSON.stringify(value) : String(value);
     }
   }
   return out;
@@ -301,8 +302,14 @@ async function call(send: Send, request: ApiRequest): Promise<Body> {
   return parsed || {};
 }
 
-const itemsOf = (body: Body, type: string): Entity[] =>
-  (body.items?.item ?? []).filter((item) => item.type === type).map(toEntity);
+const rawItems = (body: Body, type: string): Item[] =>
+  (body.items?.item ?? []).filter((item) => item.type === type);
+
+const itemsOf = (body: Body, type: string): Entity[] => rawItems(body, type).map(toEntity);
+
+/** The values as the API sends them, before they are converted. */
+const matches = (item: Item, wanted: Array<[string, string]>) =>
+  wanted.every(([name, value]) => item.property?.some((p) => p.name === name && p.value === value));
 
 const encodeFilter = (filter: Record<string, string | number>): string =>
   Object.entries(filter)
@@ -338,7 +345,7 @@ function requireParam(value: string | undefined, label: string): string {
 
 function validationParams(params: OperationParams): Record<string, string | string[]> {
   const out = toParams({
-    // Custom properties are stored if this call creates the licensee.
+    // NetLicensing stores any other field as a property of the licensee.
     ...params.properties,
     productNumber: params.productNumber || undefined,
     licenseeName: params.licenseeName || undefined,
@@ -360,17 +367,25 @@ function validationParams(params: OperationParams): Record<string, string | stri
 export interface Page {
   items: Entity[];
   totalPages: number;
+  /** How many entries the page held before local matching. */
+  read: number;
 }
 
 async function readPage(
   send: Send,
   { path, type }: ResourceInfo,
   filter: Record<string, string | number>,
+  wanted: Array<[string, string]> = [],
 ): Promise<Page> {
   const params: Record<string, string> =
     Object.keys(filter).length > 0 ? { filter: encodeFilter(filter) } : {};
   const body = await call(send, { method: 'GET', path, params });
-  return { items: itemsOf(body, type), totalPages: Number(body.items?.totalpages ?? 1) };
+  const found = rawItems(body, type);
+  return {
+    items: found.filter((item) => matches(item, wanted)).map(toEntity),
+    totalPages: Number(body.items?.totalpages ?? 1),
+    read: found.length,
+  };
 }
 
 function resourceFor(resource: string, operation: string): ResourceInfo {
@@ -390,6 +405,26 @@ const PAGE_SIZE = 100;
  */
 export const MAX_PAGES = 100;
 
+export const MAX_RESULTS = MAX_PAGES * PAGE_SIZE;
+
+const PAGING = ['page', 'items', 'sortorder', 'sortdirection'];
+
+/**
+ * The filters each list applies. NetLicensing ignores any other name and returns
+ * every entry, so those are matched here.
+ */
+const API_FILTERS: Record<string, string[]> = {
+  product: ['active', 'licenseeNumber', 'exportSettings', 'exportAssets'],
+  productModule: ['active', 'productNumber', 'licenseeNumber'],
+  licenseTemplate: ['productNumber', 'productModuleNumber', 'licenseeNumber'],
+  licensee: ['active', 'productNumber', 'productModuleNumber', 'licenseeNumber'],
+  license: ['active', 'productNumber', 'productModuleNumber', 'licenseeNumber', 'licenseTemplateNumber'],
+  transaction: ['productNumber', 'productModuleNumber', 'licenseeNumber', 'licenseTemplateNumber', 'shopOnly'],
+  token: ['tokenType'],
+  bundle: ['active', 'productNumber', 'licenseeNumber'],
+  notification: ['active'],
+};
+
 /** One page of a list, counted from 0. */
 export async function listPage(
   send: Send,
@@ -399,11 +434,20 @@ export async function listPage(
   filter: Record<string, string> = {},
 ): Promise<Page> {
   const target = resourceFor(resource, operation);
-  // These utility lists are not paged.
-  if (['listCurrencies', 'listLicenseTypes', 'listLicensingModels'].includes(operation)) {
-    return { items: (await readPage(send, target, {})).items, totalPages: 1 };
-  }
-  return await readPage(send, target, { ...filter, page, items: PAGE_SIZE });
+  // The utility lists are not paged.
+  if (resource === 'utility') return { ...(await readPage(send, target, {})), totalPages: 1 };
+  const applied = [...PAGING, ...(API_FILTERS[resource] ?? [])];
+  const entries = Object.entries(filter);
+  return await readPage(
+    send,
+    target,
+    {
+      ...Object.fromEntries(entries.filter(([name]) => applied.includes(name))),
+      page,
+      items: PAGE_SIZE,
+    },
+    entries.filter(([name]) => !applied.includes(name)),
+  );
 }
 
 /** Reads list pages until the server has no more or the limit is reached. */
@@ -416,14 +460,20 @@ export async function listItems(
 ): Promise<Entity[]> {
   const all: Entity[] = [];
   for (let page = 0; all.length < limit; page++) {
-    const { items, totalPages } = await listPage(send, resource, operation, page, filter);
+    // Only local matching gets here: a Limit is at most what these pages hold.
+    if (page === MAX_PAGES) {
+      throw new Error(
+        'Stopped after reading 10,000 entries. Narrow the list with filters for the parent, such as the product.',
+      );
+    }
+    const { items, totalPages, read } = await listPage(send, resource, operation, page, filter);
     if (limit === Infinity && totalPages > MAX_PAGES) {
       throw new Error(
         'Return All stops at 10,000 results, and there are more. Narrow the list with filters, or set a Limit.',
       );
     }
     all.push(...items);
-    if (items.length === 0 || page + 1 >= totalPages) break;
+    if (read === 0 || page + 1 >= totalPages) break;
   }
   return all.slice(0, limit);
 }
@@ -490,7 +540,14 @@ export async function executeOperation(
       const validations = Object.fromEntries(
         itemsOf(body, 'ProductModuleValidation').map((v) => [String(v['productModuleNumber']), v]),
       );
-      return { validations, ttl: body.ttl };
+      const [licensee] = itemsOf(body, 'Licensee');
+      const infos = body.infos?.info ?? [];
+      return {
+        ...(licensee ? { licensee } : {}),
+        validations,
+        ttl: body.ttl,
+        ...(infos.length > 0 ? { infos } : {}),
+      };
     }
     case 'transfer':
       await call(send, {
@@ -596,7 +653,7 @@ export function buildProperties(
   custom: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  // The API requires "active" when these entities are created.
+  // NetLicensing documents true as the default; it is sent so that a new entity does not depend on it.
   const needsActive = [
     'product',
     'productModule',
@@ -642,7 +699,11 @@ export function groupModuleParameters(
       if ((value ?? '') === '') continue;
       throw new Error('A module parameter needs a Module Number and a Parameter Name');
     }
-    (out[moduleNumber] ??= {})[name] = value ?? '';
+    const given = (out[moduleNumber] ??= {});
+    if (name in given) {
+      throw new Error(`Module "${moduleNumber}" has the parameter "${name}" twice`);
+    }
+    given[name] = value ?? '';
   }
   return out;
 }

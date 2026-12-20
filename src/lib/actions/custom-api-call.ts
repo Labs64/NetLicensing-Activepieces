@@ -14,7 +14,9 @@ export async function customRequest(
   failsafe: boolean,
 ) {
   const relative = path.trim().replace(/^\/+/, '');
-  if (!relative || /^[a-z][a-z0-9+.-]*:/i.test(relative) || /[?#\\]/.test(relative)) {
+  // A "." or ".." segment, also written as %2e, would step out of the Base URL.
+  const steps = relative.split('/').some((part) => /^(\.|%2e){1,2}$/i.test(part));
+  if (!relative || steps || /^[a-z][a-z0-9+.-]*:/i.test(relative) || /[?#\\]/.test(relative)) {
     throw new Error(
       'Enter a path below the Base URL, for example product. Put query parameters in Parameters.',
     );
