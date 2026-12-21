@@ -96,12 +96,10 @@ function requiredRole(resource: string, operation: string): string | undefined {
   const read = ['get', 'list'].includes(operation);
   switch (resource) {
     case 'product':
-      if (operation === 'resolveDiscount') return undefined;
-      return read ? 'Licensee' : 'Maintenance';
+      return read || operation === 'resolveDiscount' ? 'Licensee' : 'Maintenance';
     case 'productModule':
     case 'licenseTemplate':
-      if (operation === 'renderPricingTable') return undefined;
-      return read ? 'Analytics' : 'Maintenance';
+      return read || operation === 'renderPricingTable' ? 'Analytics' : 'Maintenance';
     case 'licensee':
       if (operation === 'list') return 'Analytics';
       return ['get', 'validate', 'transfer'].includes(operation) ? 'Licensee' : 'Operation';
@@ -113,12 +111,12 @@ function requiredRole(resource: string, operation: string): string | undefined {
     case 'token':
       return operation === 'create' ? 'Licensee' : 'Admin';
     case 'transaction':
-      if (operation === 'sendOrderConfirmation') return undefined;
-      return read ? 'Analytics' : 'Admin';
+      return read || operation === 'sendOrderConfirmation' ? 'Analytics' : 'Admin';
     case 'notification':
     case 'paymentMethod':
       return 'Admin';
     case 'utility':
+    case 'report':
       return 'Analytics';
     default:
       return undefined;
@@ -144,12 +142,27 @@ function describe(resource: string, operation: string) {
     }[operation] as string;
   }
   const role = requiredRole(resource, operation);
-  return {
-    name,
-    displayName,
-    description: role ? `${description}. API key role: ${role} or higher.` : `${description}.`,
-  };
+  let roleText = role ? ` API key role: ${role} or higher.` : '';
+  if (resource === 'token' && operation === 'create') {
+    roleText = ' API key role: Licensee or higher for Shop and Action tokens, Admin for the others.';
+  }
+  const keyText =
+    resource === 'token' && operation !== 'delete'
+      ? ' The number of an API Key token is the key, and the run history keeps it.'
+      : '';
+  return { name, displayName, description: `${description}.${roleText}${keyText}` };
 }
+
+/**
+ * Kept from AI agents: these hand out or return keys, decide where data and
+ * payments go, or destroy records.
+ */
+const humanOnly = (resource: string, operation: string) =>
+  resource === 'token' ||
+  operation === 'delete' ||
+  operation === 'transfer' ||
+  (resource === 'notification' && (operation === 'create' || operation === 'update')) ||
+  (resource === 'paymentMethod' && operation === 'update');
 
 /** Whether repeating the call leaves the account in the same state. */
 const IDEMPOTENT = [
@@ -245,11 +258,17 @@ function listProps(resource: string): InputPropertyMap {
       required: false,
       defaultValue: false,
     }),
-    limit: Property.Number({ displayName: 'Limit', required: false, defaultValue: 50 }),
+    limit: Property.Number({
+      displayName: 'Limit',
+      description: 'At most 10,000',
+      required: false,
+      defaultValue: 50,
+    }),
     ...(SCOPE_FILTERS[resource]?.() ?? {}),
     customFilters: Property.Object({
       displayName: 'Custom Filters',
-      description: 'Other filters of the REST API, as name and value',
+      description:
+        'Name and value pairs. NetLicensing applies only a few, such as active; this step matches the others itself, reading the list 100 entries at a time.',
       required: false,
     }),
     // Transactions are always sorted newest first.
@@ -285,7 +304,11 @@ function validateProps(): InputPropertyMap {
       required: false,
     }),
     licenseeName: Property.ShortText({ displayName: 'Licensee Name', required: false }),
-    licenseeSecret: Property.ShortText({ displayName: 'Licensee Secret', required: false }),
+    licenseeSecret: Property.ShortText({
+      displayName: 'Licensee Secret',
+      description: 'Deprecated by NetLicensing, which stores it as a property of the licensee',
+      required: false,
+    }),
     moduleParameters: Property.Array({
       displayName: 'Module Parameters',
       description:
@@ -312,17 +335,19 @@ function validateProps(): InputPropertyMap {
     }),
     dryRun: Property.Checkbox({
       displayName: 'Dry Run',
-      description: 'Validate without saving any changes',
+      description:
+        'Check without starting trials or using sessions or quota. An unknown licensee is still created if Product allows it.',
       required: false,
       defaultValue: false,
     }),
     forOfflineUse: Property.Checkbox({
       displayName: 'For Offline Use',
-      description: 'Prepare the response for offline validation',
+      description:
+        'Prepare the response for offline validation. NetLicensing signs only XML, so this output has no signature to verify.',
       required: false,
       defaultValue: false,
     }),
-    customProperties: customProperties('Stored on the licensee if this call creates it'),
+    customProperties: customProperties('Stored as properties of the licensee'),
   };
 }
 
@@ -431,7 +456,7 @@ function build(resource: string, operation: string) {
     name,
     displayName,
     description,
-    audience: 'both',
+    audience: humanOnly(resource, operation) ? 'human' : 'both',
     aiMetadata: { description, idempotent: IDEMPOTENT.includes(operation) },
     props: propsFor(resource, operation),
     async run({ auth, propsValue }) {

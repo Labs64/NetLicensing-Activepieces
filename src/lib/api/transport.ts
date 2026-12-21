@@ -21,8 +21,12 @@ const UNAVAILABLE = [502, 503, 504];
 
 export function baseUrlOf({ baseUrl, allowHttp }: Pick<Connection, 'baseUrl' | 'allowHttp'>): string {
   const url = (baseUrl ?? '').trim().replace(/\/+$/, '') || DEFAULT_BASE_URL;
-  if (!URL.canParse(url)) throw new Error(`The Base URL "${url}" is not a valid URL`);
-  const { protocol } = new URL(url);
+  // The address is not repeated in these messages: it may hold a password.
+  if (!URL.canParse(url)) throw new Error('The Base URL is not a valid URL');
+  const { protocol, username, password } = new URL(url);
+  if (username || password || /[?#]/.test(url)) {
+    throw new Error('The Base URL cannot hold a user name, a password, "?" or "#"');
+  }
   if (protocol === 'https:' || (protocol === 'http:' && allowHttp)) return url;
   if (protocol === 'http:') {
     throw new Error(

@@ -54,20 +54,26 @@ export const tokenTypes: Array<[string, string]> = [
   ['Shop', 'SHOP'],
 ];
 const statuses: Array<[string, string]> = [
-  ['Cancelled', 'CANCELLED'],
   ['Closed', 'CLOSED'],
   ['Pending', 'PENDING'],
 ];
-const sources: Array<[string, string]> = [
-  ['Shop', 'SHOP'],
-  ['Obtain Bundle', 'OBTAIN_BUNDLE'],
-];
+// The other sources are set by NetLicensing itself.
+const sources: Array<[string, string]> = [['Shop', 'SHOP']];
 export const events: Array<[string, string]> = [
   ['License Created', 'LICENSE_CREATED'],
   ['Licensee Created', 'LICENSEE_CREATED'],
   ['Payment Transaction Processed', 'PAYMENT_TRANSACTION_PROCESSED'],
   ['Warning Level Changed', 'WARNING_LEVEL_CHANGED'],
 ];
+
+/** Filled in to start with, and can be cleared: the API requires neither. */
+const preset = (displayName: string, choices: Array<[string, string]>, defaultValue: string) =>
+  Property.StaticDropdown<string>({
+    displayName,
+    required: false,
+    defaultValue,
+    options: options(...choices),
+  });
 
 const requiredText = (displayName: string, description?: string) =>
   Property.ShortText({ displayName, description, required: true });
@@ -82,8 +88,15 @@ const requiredSelect = (
     defaultValue,
     options: options(...choices),
   });
+export const EVENTS_HINT =
+  'NetLicensing may not send Licensee Created for licensees created through its API.';
 const eventsProp = <R extends boolean>(required: R) =>
-  Property.StaticMultiSelectDropdown({ displayName: 'Events', required, options: options(...events) });
+  Property.StaticMultiSelectDropdown({
+    displayName: 'Events',
+    description: EVENTS_HINT,
+    required,
+    options: options(...events),
+  });
 
 const licensingModel = <R extends boolean>(required: R) =>
   entityDropdown(
@@ -262,10 +275,8 @@ const transactionFields = {
   currency,
   discount: num('Discount'),
   grandTotal: num('Grand Total'),
-  dateClosed: date('Date Closed', 'When the transaction was closed'),
-  dateCreated: date('Date Created', 'When the transaction was created'),
+  // The wiki's "Create transaction" example sends it. NetLicensing sets the dates itself.
   licenseeNumber: text('Licensee Number'),
-  paymentMethod: text('Payment Method'),
 };
 
 const payload = Property.LongText({
@@ -279,7 +290,7 @@ const protocol = select('Protocol', [['Webhook', 'WEBHOOK']]);
 export const createFields: Record<string, () => InputPropertyMap> = {
   product: () => ({
     name: requiredText('Name'),
-    version: requiredText('Version'),
+    version: text('Version'),
     active,
     number,
     ...productFields,
@@ -304,16 +315,19 @@ export const createFields: Record<string, () => InputPropertyMap> = {
     name: requiredText('Name'),
     licenseTemplateNumbers: licenseTemplatesDropdown({
       displayName: 'License Templates',
-      required: true,
+      required: false,
     }),
     active,
     number,
     ...bundleFields,
   }),
-  token: () => ({ tokenType: requiredSelect('Token Type', tokenTypes, 'SHOP'), ...tokenFields }),
+  token: () => ({
+    tokenType: select('Token Type', tokenTypes, 'NetLicensing creates a Default token if empty'),
+    ...tokenFields,
+  }),
   transaction: () => ({
-    status: requiredSelect('Status', statuses, 'PENDING'),
-    source: requiredSelect('Source', sources, 'SHOP'),
+    status: preset('Status', statuses, 'PENDING'),
+    source: preset('Source', sources, 'SHOP'),
     active,
     number,
     ...transactionFields,
