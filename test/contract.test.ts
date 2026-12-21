@@ -180,6 +180,14 @@ describe('actions an agent may not pick', () => {
   });
 });
 
+describe('supported releases', () => {
+  // The piece sets `audience` and `aiMetadata` on its actions, which the framework of Activepieces
+  // has from release 0.85.0 (0.82.0 to 0.84.0 do not), and uses `flows.current` and `webhookUrl`.
+  it('start at the first release that has what the piece uses', () => {
+    expect(netlicensing.minimumSupportedRelease).toBe('0.85.0');
+  });
+});
+
 describe('Custom API Call', () => {
   it('says that secrets of tokens and payment methods come back as they are', () => {
     const { description } = actions['custom_api_call'] as { description: string };
