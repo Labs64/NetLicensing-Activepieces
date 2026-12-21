@@ -56,6 +56,35 @@ describe('retries', () => {
     expect(sent).toHaveLength(1);
   });
 
+  describe('with Retry-After as a date', () => {
+    const now = new Date('2026-10-21T07:00:00Z');
+    afterEach(() => vi.useRealTimers());
+    const at = (seconds: number) => new Date(now.getTime() + seconds * 1000).toUTCString();
+
+    it('waits for a date that is near, then repeats', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      const sent = fakeFetch({ status: 429, headers: { 'retry-after': at(2) } }, {});
+      await get();
+      expect(sent).toHaveLength(2);
+    });
+
+    it('leaves a date that is far to the flow, and says how many seconds', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      const sent = fakeFetch({ status: 429, headers: { 'retry-after': at(3600) } });
+      await expect(get()).rejects.toThrow('Retry after 3600 seconds');
+      expect(sent).toHaveLength(1);
+    });
+
+    it('treats a value that is neither as no hint', async () => {
+      fakeFetch({ status: 429, headers: { 'retry-after': 'soon' } }, {});
+      await get();
+      fakeFetch({ status: 429, headers: { 'retry-after': 'soon' } });
+      await expect(get()).rejects.toThrow('Too many requests in a short time. Retry later');
+    });
+  });
+
   it('explains a network failure without the API key', async () => {
     vi.spyOn(http, 'fetch').mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
     await expect(get()).rejects.toThrow('Could not reach NetLicensing: getaddrinfo ENOTFOUND');

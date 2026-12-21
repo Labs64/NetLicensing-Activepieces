@@ -174,6 +174,16 @@ describe('list', () => {
     ]);
   });
 
+  it('uses the default limit when the field was cleared', async () => {
+    fakeFetch({ body: items([item('Licensee', { number: 'A' })]) });
+    expect(await run('list_licensees', { limit: '' })).toEqual([{ number: 'A' }]);
+  });
+
+  it('refuses a limit below 1', async () => {
+    fakeFetch({});
+    await expect(run('list_licensees', { limit: 0 })).rejects.toThrow('Limit must be 1 or more');
+  });
+
   it('refuses a filter value that would add another filter', async () => {
     fakeFetch({});
     await expect(run('list_licensees', { productNumber: 'P;x=1' })).rejects.toThrow('must not contain');

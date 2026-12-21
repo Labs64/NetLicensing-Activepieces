@@ -180,6 +180,14 @@ describe('actions an agent may not pick', () => {
   });
 });
 
+describe('Custom API Call', () => {
+  it('says that secrets of tokens and payment methods come back as they are', () => {
+    const { description } = actions['custom_api_call'] as { description: string };
+    expect(description).toMatch(/private keys/);
+    expect(description).toMatch(/payment provider/);
+  });
+});
+
 describe('webhook events', () => {
   const deliver = (body: unknown) =>
     readDelivery({ body, headers: {}, queryParams: { secret: 's' } }, 's', ['LICENSE_CREATED']);

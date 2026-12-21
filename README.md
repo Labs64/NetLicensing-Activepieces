@@ -164,7 +164,7 @@ Some licensing models need input. Add it under **Module Parameters**, with the n
 - Dropdowns need a key that may list those records (see the table above); otherwise map the number. They show the first 1,000 entries; type to search. Licensee Number in **Validate Licensee** is free text.
 - **Delete** returns `{"deleted": true}`. **Force Cascade** also deletes everything that depends on the entity.
 - Dates are ISO 8601, such as `2026-10-30` or `2026-10-30T12:00:00Z`. A price above 0 needs a currency.
-- **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded, and an empty value clears a field. The secrets of trigger webhooks are masked in its answer.
+- **Custom API Call** takes a path below the Base URL, never a full URL, so the API key cannot be sent elsewhere. POST parameters are sent form-encoded, and an empty value clears a field. Only the secrets of trigger webhooks are masked in its answer: token private keys and payment provider secrets come back as they are, and then appear in the flow's run history.
 
 ## Errors
 
@@ -177,7 +177,7 @@ The step fails with NetLicensing's own message.
 | 402 | your plan does not include the operation |
 | 429 | too many requests at once; it says nothing about the license |
 
-Requests time out after 30 seconds. A 429 is retried only if `Retry-After` is 30 seconds or less. NetLicensing sends 300 seconds, so the step fails and says how long to wait; use the retry settings of your flow. Reads are also retried after network errors and 502, 503 and 504; writes are not, because they might apply twice.
+Requests time out after 30 seconds. A 429 is retried only if `Retry-After`, in seconds or as a date, is 30 seconds or less. NetLicensing sends 300 seconds, so the step fails and says how long to wait; use the retry settings of your flow. Reads are also retried after network errors and 502, 503 and 504; writes are not, because they might apply twice.
 
 To make **Create License** safe to repeat, set **Number** to an ID of your source, such as the payment ID: a second attempt fails instead of creating another license.
 
