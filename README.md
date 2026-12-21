@@ -112,7 +112,7 @@ AI agents cannot call the token actions, **Delete**, **Transfer Licenses**, **Cr
 
 - The connection needs an **Admin** API key.
 - Activepieces must be reachable from the internet over HTTPS. NetLicensing refuses `localhost` and private network addresses.
-- Publishing the flow registers a [notification](https://netlicensing.io/wiki/notifications) named `Activepieces <flow id>` with a random secret in its URL; disabling the flow removes it. Deliveries without the secret start no run. A notification created by hand therefore does not work with this trigger.
+- Publishing the flow registers a [notification](https://netlicensing.io/wiki/notifications) named `Activepieces <flow id>` with a random secret in its URL; disabling the flow removes it. Testing the trigger in the editor registers a second notification, named `Activepieces <flow id> (test)`, and removes it when the test ends; the published flow's notification is left alone. Deliveries without the secret start no run. A notification created by hand therefore does not work with this trigger.
 - NetLicensing does not sign its notifications, so treat the body as untrusted: before acting on it, read the entity again with a **Get** action.
 - NetLicensing may not send *Licensee Created* for licensees created through its API.
 - A delivery whose body does not name one of the chosen events in `entities.Event[0].name` starts no run.

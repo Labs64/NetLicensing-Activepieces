@@ -19,6 +19,22 @@ import { netLicensingAuth, sendFor } from '../auth';
 import { events } from '../common/fields';
 
 export const STORE_KEY = 'netlicensing_notification';
+/**
+ * The test of a trigger in the editor shares the store of the published flow, so it keeps its
+ * own registration: it must not replace or remove the one that the published flow depends on.
+ */
+export const TEST_STORE_KEY = 'netlicensing_notification_test';
+
+/** Activepieces delivers a test to `<flow>/test` and a published flow to `<flow>`. */
+export function isTestUrl(webhookUrl: string): boolean {
+  try {
+    return new URL(webhookUrl).pathname.replace(/\/+$/, '').endsWith('/test');
+  } catch {
+    return false;
+  }
+}
+
+const storeKeyFor = (webhookUrl: string) => (isTestUrl(webhookUrl) ? TEST_STORE_KEY : STORE_KEY);
 
 export interface Registration {
   number: string;
@@ -49,13 +65,14 @@ export async function registerNotification(
   webhookUrl: string,
   wanted: unknown[],
 ): Promise<Registration> {
+  const test = isTestUrl(webhookUrl);
   if (wanted.length === 0) throw new Error('Select at least one event');
   const secret = randomBytes(32).toString('hex');
   let created: Entity;
   try {
     created = (await executeOperation(send, 'notification', 'create', {
       properties: {
-        name: `${NOTIFICATION_NAME_PREFIX}${flowId}`,
+        name: `${NOTIFICATION_NAME_PREFIX}${flowId}${test ? ' (test)' : ''}`,
         protocol: 'WEBHOOK',
         events: wanted,
         endpoint: webhookEndpoint(webhookUrl, secret),
@@ -95,9 +112,11 @@ export interface Delivery {
 }
 
 /** The flow runs for one delivery: an empty list means it does not. */
-export function readDelivery(payload: Delivery, secret: string, wanted: unknown[]) {
+export function readDelivery(payload: Delivery, secrets: string | string[], wanted: unknown[]) {
   const { secret: received, ...query } = payload.queryParams;
-  if (!secretMatches(received, secret)) return [];
+  // Every secret is compared, so that the time taken does not tell which one is stored.
+  const matching = [secrets].flat().filter((secret) => secretMatches(received, secret));
+  if (matching.length === 0) return [];
   const body = (payload.body ?? {}) as Record<string, unknown>;
   const event = eventName(body);
   if (!wanted.includes(event)) return [];
@@ -144,10 +163,11 @@ export const netLicensingEvent = createTrigger({
   },
   async onEnable(context) {
     const send = sendFor(context.auth);
-    const stale = await context.store.get<Registration>(STORE_KEY);
+    const key = storeKeyFor(context.webhookUrl);
+    const stale = await context.store.get<Registration>(key);
     if (stale) {
       await removeNotification(send, stale.number);
-      await context.store.delete(STORE_KEY);
+      await context.store.delete(key);
     }
     const registration = await registerNotification(
       send,
@@ -155,19 +175,23 @@ export const netLicensingEvent = createTrigger({
       context.webhookUrl,
       context.propsValue.events,
     );
-    await context.store.put(STORE_KEY, registration);
+    await context.store.put(key, registration);
   },
   async onDisable(context) {
-    const registration = await context.store.get<Registration>(STORE_KEY);
+    const key = storeKeyFor(context.webhookUrl);
+    const registration = await context.store.get<Registration>(key);
     if (!registration) return;
     await removeNotification(sendFor(context.auth), registration.number);
-    await context.store.delete(STORE_KEY);
+    await context.store.delete(key);
   },
   async run(context) {
-    const registration = await context.store.get<Registration>(STORE_KEY);
+    // A delivery belongs to the published flow or to a test, and each has its own secret.
+    const registrations = await Promise.all(
+      [STORE_KEY, TEST_STORE_KEY].map((key) => context.store.get<Registration>(key)),
+    );
     return readDelivery(
       context.payload as Delivery,
-      registration?.secret ?? '',
+      registrations.map((registration) => registration?.secret ?? ''),
       context.propsValue.events,
     );
   },
