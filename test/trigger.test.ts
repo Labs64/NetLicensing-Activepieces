@@ -2,22 +2,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { netlicensing } from '../src';
 import { loadOptions } from '../src/lib/common/dropdowns';
 import { createSend } from '../src/lib/api/transport';
-import { readDelivery, STORE_KEY } from '../src/lib/triggers/event';
+import { readDelivery, STORE_KEY, TEST_STORE_KEY } from '../src/lib/triggers/event';
 import { AUTH, error, fakeFetch, item, items } from './helpers';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const trigger = netlicensing.triggers()['netlicensing_event'];
 
-function context(stored?: unknown) {
-  const entries = new Map<string, unknown>(stored ? [[STORE_KEY, stored]] : []);
+const LIVE_URL = 'https://ap.example/api/v1/webhooks/flow1';
+const TEST_URL = `${LIVE_URL}/test`;
+
+function context(stored?: unknown, webhookUrl = LIVE_URL, test?: unknown) {
+  const entries = new Map<string, unknown>([
+    ...(stored ? [[STORE_KEY, stored] as [string, unknown]] : []),
+    ...(test ? [[TEST_STORE_KEY, test] as [string, unknown]] : []),
+  ]);
   return {
     entries,
     value: {
       auth: AUTH,
       propsValue: { events: ['LICENSE_CREATED'] },
       flows: { current: { id: 'flow1' } },
-      webhookUrl: 'https://ap.example/api/v1/webhooks/flow1',
+      webhookUrl,
       store: {
         get: async (key: string) => entries.get(key) ?? null,
         put: async (key: string, value: unknown) => entries.set(key, value),
@@ -73,6 +79,69 @@ describe('registration', () => {
     const { entries, value } = context({ number: 'N1', secret: 's' });
     await expect(trigger.onDisable(value)).rejects.toThrow('API key');
     expect(entries.size).toBe(1);
+  });
+});
+
+describe('testing a flow that is published', () => {
+  const live = { number: 'LIVE', secret: 'l' };
+  const test = { number: 'TEST', secret: 't' };
+
+  it('registers the test beside the live notification and leaves that alone', async () => {
+    const sent = fakeFetch({ body: created });
+    const { entries, value } = context(live, TEST_URL);
+    await trigger.onEnable(value);
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual(['POST notification']);
+    expect(sent[0].form?.['name']).toEqual(['Activepieces flow1 (test)']);
+    expect(sent[0].form?.['endpoint']?.[0]).toMatch(/^https:\/\/ap\.example\/api\/v1\/webhooks\/flow1\/test\?secret=/);
+    expect(entries.get(STORE_KEY)).toEqual(live);
+    expect(entries.get(TEST_STORE_KEY)).toMatchObject({ number: 'N1' });
+  });
+
+  it('replaces only an earlier test registration', async () => {
+    const sent = fakeFetch({ status: 204 }, { body: created });
+    const { entries, value } = context(live, TEST_URL, test);
+    await trigger.onEnable(value);
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'DELETE notification/TEST',
+      'POST notification',
+    ]);
+    expect(entries.get(STORE_KEY)).toEqual(live);
+  });
+
+  it('ends the test without removing the live notification', async () => {
+    const sent = fakeFetch({ status: 204 });
+    const { entries, value } = context(live, TEST_URL, test);
+    await trigger.onDisable(value);
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual(['DELETE notification/TEST']);
+    expect(entries.get(STORE_KEY)).toEqual(live);
+    expect(entries.has(TEST_STORE_KEY)).toBe(false);
+  });
+
+  it('disables the live flow without removing a running test', async () => {
+    const sent = fakeFetch({ status: 204 });
+    const { entries, value } = context(live, LIVE_URL, test);
+    await trigger.onDisable(value);
+
+    expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual(['DELETE notification/LIVE']);
+    expect(entries.has(STORE_KEY)).toBe(false);
+    expect(entries.get(TEST_STORE_KEY)).toEqual(test);
+  });
+
+  it('accepts the secret of either registration, and no other', async () => {
+    const body = { entities: { Event: [{ name: 'LICENSE_CREATED' }] } };
+    const run = async (secret: string) => {
+      const { value } = context(live, LIVE_URL, test);
+      return trigger.run({
+        ...(value as object),
+        payload: { body, headers: {}, queryParams: { secret } },
+      } as never);
+    };
+    expect(await run('l')).toHaveLength(1);
+    expect(await run('t')).toHaveLength(1);
+    expect(await run('x')).toEqual([]);
   });
 });
 
