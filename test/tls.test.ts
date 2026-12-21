@@ -5,14 +5,13 @@ import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSend } from '../src/lib/api/transport';
 
-/** Real requests to local servers: nothing is stubbed here. */
+/** Real requests to local servers: no request code is stubbed here. */
 const directory = mkdtempSync(join(tmpdir(), 'netlicensing-tls-'));
 const servers: Server[] = [];
 const received: Array<{ method?: string; url?: string; type?: string; body: string }> = [];
-const before = process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
 
 const answer: RequestListener = (request, response) => {
   let body = '';
@@ -44,12 +43,11 @@ beforeAll(async () => {
   selfSigned = await listen(createHttpsServer({ key: readFileSync(key), cert: readFileSync(cert) }, answer));
   plain = await listen(createHttpServer(answer));
   // What the Activepieces httpClient sets for the whole process.
-  process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
+  vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
 });
 
 afterAll(() => {
-  if (before === undefined) delete process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
-  else process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = before;
+  vi.unstubAllEnvs();
   for (const server of servers) server.close();
   rmSync(directory, { recursive: true, force: true });
 });
