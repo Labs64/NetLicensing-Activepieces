@@ -17,7 +17,7 @@ export const netlicensing = createPiece({
   logoUrl: LOGO,
   authors: ['Labs64'],
   categories: [PieceCategory.DEVELOPER_TOOLS],
-  minimumSupportedRelease: '0.82.0',
+  minimumSupportedRelease: '0.85.0',
   auth: netLicensingAuth,
   actions: [...operationActions, customApiCall],
   triggers: [netLicensingEvent],
