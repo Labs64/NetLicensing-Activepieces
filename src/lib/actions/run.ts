@@ -58,7 +58,8 @@ export async function runList(send: Send, resource: string, operation: string, v
       String(value),
     ]),
   );
-  const max = returnAll ? Infinity : Number(limit ?? DEFAULT_LIMIT);
+  // A cleared Number field is saved as an empty string, which means the default.
+  const max = returnAll ? Infinity : Number(limit === '' || limit == null ? DEFAULT_LIMIT : limit);
   if (!(max >= 1)) throw new Error('Limit must be 1 or more');
   if (!returnAll && max > MAX_RESULTS) throw new Error('Limit can be at most 10,000');
   return await listItems(send, resource, operation, filter, max);

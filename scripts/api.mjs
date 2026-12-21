@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
-export const AP_URL = (process.env.AP_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
+export const AP_URL = (process.env.AP_URL ?? `http://localhost:${process.env.AP_PORT ?? '8080'}`).replace(/\/+$/, '');
 
 async function send(method, path, { token, json, form } = {}) {
   const response = await fetch(`${AP_URL}/api/v1/${path}`, {

@@ -50,7 +50,8 @@ export const customApiCall = createAction({
   auth: netLicensingAuth,
   name: 'custom_api_call',
   displayName: 'Custom API Call',
-  description: 'Call any endpoint of the NetLicensing REST API.',
+  description:
+    'Call any endpoint of the NetLicensing REST API. The answer comes back as it is, including token private keys and payment provider secrets: only the secrets of webhook addresses are hidden.',
   audience: 'human',
   props: {
     method: Property.StaticDropdown<ApiRequest['method'], true>({

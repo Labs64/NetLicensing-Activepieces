@@ -48,6 +48,18 @@ function encode(params: Record<string, string | string[]>): string {
   return form.toString();
 }
 
+/**
+ * Retry-After is a number of seconds or an HTTP date. Returns the seconds either way,
+ * or nothing for a value that is neither.
+ */
+function secondsOf(header: string | null): number | undefined {
+  const text = header?.trim() ?? '';
+  if (/^\d+$/.test(text)) return Number(text);
+  // An HTTP date starts with the day of the week, such as "Wed, 21 Oct 2026 07:28:00 GMT".
+  const date = /^[A-Za-z]{3},/.test(text) ? Date.parse(text) : NaN;
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
+}
+
 const pause = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 /**
@@ -89,9 +101,10 @@ export function createSend(connection: Connection, sleep = pause): Send {
         continue;
       }
       const { status } = response;
-      const retryAfter = response.headers.get('retry-after') ?? undefined;
+      const seconds = secondsOf(response.headers.get('retry-after'));
+      const retryAfter = seconds === undefined ? undefined : String(seconds);
       const retry = status === 429 || (repeatable && UNAVAILABLE.includes(status));
-      const wait = retryAfter === undefined ? attempt : Number(retryAfter);
+      const wait = seconds ?? attempt;
       // A longer wait is left to the flow's own retry settings.
       if (!retry || last || !(wait <= MAX_WAIT_SECONDS)) {
         return { status, body: text, retryAfter };

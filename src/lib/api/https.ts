@@ -31,12 +31,19 @@ function verifiedFetch(url: string, { method, headers, body, signal }: HttpOptio
       response.on('end', () => {
         const status = response.statusCode ?? 0;
         const retryAfter = response.headers['retry-after'];
-        resolve(
-          new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks).toString(), {
-            status,
-            headers: retryAfter ? { 'retry-after': retryAfter } : {},
-          }),
-        );
+        // This runs in an event handler: a throw here would not reject the promise.
+        try {
+          // These statuses must have no body, or Response refuses to be built.
+          const empty = status === 204 || status === 205 || status === 304;
+          resolve(
+            new Response(empty ? null : Buffer.concat(chunks).toString(), {
+              status,
+              headers: retryAfter ? { 'retry-after': retryAfter } : {},
+            }),
+          );
+        } catch (error) {
+          reject(error);
+        }
       });
     });
     request.end(body);

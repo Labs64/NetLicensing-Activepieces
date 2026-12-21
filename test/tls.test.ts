@@ -19,6 +19,8 @@ const answer: RequestListener = (request, response) => {
   request.on('end', () => {
     received.push({ method: request.method, url: request.url, type: request.headers['content-type'], body });
     if (request.url?.endsWith('/gone')) response.writeHead(204).end();
+    else if (request.url?.endsWith('/reset')) response.writeHead(205).end();
+    else if (request.url?.endsWith('/odd')) response.writeHead(600).end();
     else response.writeHead(429, { 'retry-after': '3600' }).end('slow down');
   });
 };
@@ -74,5 +76,19 @@ describe('the connection to the API', () => {
       body: '',
       retryAfter: undefined,
     });
+  });
+
+  it('reads an answer that must have no body, whatever the status', async () => {
+    const send = createSend({ apiKey: 'k', baseUrl: `http://127.0.0.1:${plain}`, allowHttp: true }, async () => undefined);
+    expect(await send({ method: 'GET', path: 'reset', params: {} })).toEqual({
+      status: 205,
+      body: '',
+      retryAfter: undefined,
+    });
+  });
+
+  it('fails the request, and not the process, for a status that is not valid', async () => {
+    const send = createSend({ apiKey: 'k', baseUrl: `http://127.0.0.1:${plain}`, allowHttp: true }, async () => undefined);
+    await expect(send({ method: 'POST', path: 'odd', params: {} })).rejects.toThrow('Could not reach NetLicensing');
   });
 });
