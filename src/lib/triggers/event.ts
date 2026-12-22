@@ -10,6 +10,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createTrigger, Property, TriggerStrategy } from '@activepieces/pieces-framework';
 import {
   executeOperation,
+  isMissing,
   NetLicensingError,
   NOTIFICATION_NAME_PREFIX,
   type Entity,
@@ -50,12 +51,12 @@ export function webhookEndpoint(url: string, secret: string): string {
   return endpoint.toString();
 }
 
-/** The API reports a missing entity as 400 or 404. */
+/** A notification that is gone already is fine; any other failure is not. */
 export async function removeNotification(send: Send, number: string): Promise<void> {
   try {
     await executeOperation(send, 'notification', 'delete', { number });
   } catch (error) {
-    if (!(error instanceof NetLicensingError && [400, 404].includes(error.status))) throw error;
+    if (!(error instanceof NetLicensingError && isMissing(error))) throw error;
   }
 }
 

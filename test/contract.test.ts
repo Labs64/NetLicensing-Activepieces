@@ -26,9 +26,9 @@ async function run(name: string, propsValue: Record<string, unknown> = {}) {
 }
 
 describe('transaction fields', () => {
-  it.each(['create_transaction', 'update_transaction'])('%s offers what the API describes', (name) => {
+  it.each(['create_transaction', 'update_transaction'])('%s offers what the API description and the wiki name', (name) => {
     const props = propsOf(name);
-    expect(values(props['status'])).toEqual(['CLOSED', 'PENDING']);
+    expect(values(props['status'])).toEqual(['CANCELLED', 'CLOSED', 'PENDING']);
     expect(values(props['source'])).toEqual(['SHOP']);
     for (const field of ['dateCreated', 'dateClosed', 'paymentMethod']) {
       expect(props).not.toHaveProperty(field);

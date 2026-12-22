@@ -74,10 +74,13 @@ describe('registration', () => {
     expect(entries.size).toBe(0);
   });
 
-  it('keeps it when deleting fails, so that it can be tried again', async () => {
-    fakeFetch({ status: 401, body: error('Bad credentials') });
+  it.each([
+    [401, 'Bad credentials'],
+    [400, 'Something else'],
+  ])('keeps it when deleting fails with HTTP %i, so that it can be tried again', async (status, message) => {
+    fakeFetch({ status, body: error(message) });
     const { entries, value } = context({ number: 'N1', secret: 's' });
-    await expect(trigger.onDisable(value)).rejects.toThrow('API key');
+    await expect(trigger.onDisable(value)).rejects.toThrow(message);
     expect(entries.size).toBe(1);
   });
 });

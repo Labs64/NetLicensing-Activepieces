@@ -1,5 +1,5 @@
 {
-  "name": "@activepieces/piece-netlicensing",
+  "name": "@labs64/piece-netlicensing",
   "version": "0.1.0",
   "description": "Labs64 NetLicensing piece for Activepieces",
   "license": "Apache-2.0",
@@ -37,6 +37,9 @@
   "overrides": {
     "expr-eval": "npm:expr-eval-fork@3.0.3",
     "nanoid": "^3.3.20",
-    "@activepieces/shared": "$@activepieces/shared"
+    "@activepieces/shared": "$@activepieces/shared",
+    "deepmerge-ts": "^8.0.3",
+    "semver": "^7.8.6",
+    "zod": "^4.6.7"
   }
 }

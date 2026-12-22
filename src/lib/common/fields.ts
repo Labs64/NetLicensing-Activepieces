@@ -53,7 +53,9 @@ export const tokenTypes: Array<[string, string]> = [
   ['Default', 'DEFAULT'],
   ['Shop', 'SHOP'],
 ];
+// The wiki's "Update transaction" example sends CANCELLED; the OpenAPI description lists only the others.
 const statuses: Array<[string, string]> = [
+  ['Cancelled', 'CANCELLED'],
   ['Closed', 'CLOSED'],
   ['Pending', 'PENDING'],
 ];
@@ -323,6 +325,8 @@ export const createFields: Record<string, () => InputPropertyMap> = {
   }),
   token: () => ({
     tokenType: select('Token Type', tokenTypes, 'NetLicensing creates a Default token if empty'),
+    active,
+    number,
     ...tokenFields,
   }),
   transaction: () => ({
@@ -395,6 +399,7 @@ export const updateFields: Record<string, () => InputPropertyMap> = {
     endpoint: text('Endpoint', 'URL to notify'),
     events: eventsProp(false),
     name,
+    number: newNumber,
     payload,
     protocol,
   }),
