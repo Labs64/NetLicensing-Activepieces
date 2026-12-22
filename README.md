@@ -5,6 +5,8 @@
 Official [Activepieces](https://www.activepieces.com) piece for [Labs64 NetLicensing](https://netlicensing.io), a Licensing as a Service platform for software vendors.
 
 [![CI](https://github.com/Labs64/NetLicensing-Activepieces/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Labs64/NetLicensing-Activepieces/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@labs64/piece-netlicensing)](https://www.npmjs.com/package/@labs64/piece-netlicensing)
+[![Downloads](https://img.shields.io/npm/dm/@labs64/piece-netlicensing)](https://www.npmjs.com/package/@labs64/piece-netlicensing)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Activepieces](https://img.shields.io/badge/Activepieces-NetLicensing-6E41E2)](#install)
 [![Wiki](https://img.shields.io/badge/Documentation-Wiki-AB6543.svg)](https://netlicensing.io/wiki/)
@@ -25,7 +27,7 @@ In Activepieces, a platform admin opens **Platform Admin → Pieces → Install 
 @labs64/piece-netlicensing
 ```
 
-If the package is not on npm yet, or your server cannot reach npm, build the archive (Node.js 22.12 or later) and upload `dist/labs64-piece-netlicensing-<version>.tgz` as **Packed Archive** instead:
+If your server cannot reach npm, build the archive (Node.js 22.12 or later) and upload `dist/labs64-piece-netlicensing-<version>.tgz` as **Packed Archive** instead:
 
 ```sh
 git clone https://github.com/Labs64/NetLicensing-Activepieces.git
