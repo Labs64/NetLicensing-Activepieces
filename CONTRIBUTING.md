@@ -23,31 +23,6 @@ Start the **Release** workflow on `main` with a version (`0.1.0`) or `patch`, `m
 
 It runs CI, including the smoke test in a local Activepieces, publishes the built piece (`dist/package`) to npm with provenance, then commits the version, tags it and creates the GitHub release. A version with a hyphen, such as `0.2.0-beta.1`, gets the npm tag `next`. If the push fails after npm has published, commit the version, tag it and create the GitHub release by hand: npm does not accept the same version twice.
 
-### Set up once
-
-Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so the workflow needs no token. npm can add a trusted publisher only to a package that exists, so publish a placeholder by hand, from a clean checkout:
-
-```sh
-npm login
-npm ci
-npm version 0.0.1 --no-git-tag-version
-npm run build
-npm publish ./dist/package
-git checkout package.json package-lock.json
-```
-
-Then, on npmjs.com under the package's **Settings > Trusted publishing**, add GitHub Actions with:
-
-| Field | Value |
-| --- | --- |
-| Organization or user | `Labs64` |
-| Repository | `NetLicensing-Activepieces` |
-| Workflow filename | `release.yml` |
-| Environment name | `npm-publish` |
-| Allowed actions | also tick **npm publish** |
-
-The first successful publish must follow within 2 days, so run the release right away.
-
 ## Dependency overrides
 
 The Activepieces packages pin versions with known vulnerabilities, and the build inlines them into the piece. `overrides` in `package.json` replaces them: `expr-eval`, which has no fixed release, with [`expr-eval-fork`](https://www.npmjs.com/package/expr-eval-fork), and `deepmerge-ts`, `nanoid`, `semver` and `zod` with patched versions. Remove an override once the packages no longer need it. `npm audit` still reports `ai` and `@ai-sdk`, which come with `pieces-framework` but are not part of the built piece.
