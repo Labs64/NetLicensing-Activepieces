@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
-const { name, version, description, license, author, homepage, repository, type, main } = JSON.parse(
+const { name, version, description, keywords, license, author, homepage, repository, type, main } = JSON.parse(
   readFileSync('package.json', 'utf8'),
 );
 
@@ -32,6 +32,7 @@ writeFileSync(
       name,
       version,
       description,
+      keywords,
       license,
       author,
       homepage,
