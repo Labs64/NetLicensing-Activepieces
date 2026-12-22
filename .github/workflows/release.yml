@@ -1,0 +1,135 @@
+name: Release
+
+# Publishes the built piece to npm (trusted publishing, no token), then commits the version, creates the tag and
+# the GitHub release. Start it by hand on main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.2.0) or bump type (patch, minor, major)'
+        required: true
+        default: 'patch'
+      release_notes:
+        description: 'Release notes. Blank: generated from the pull requests'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Two releases at once would race for the version
+concurrency:
+  group: piece-release
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-publish
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      # inputs reach the scripts through the environment, never through ${{ }} in the script text
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      # Pinned by commit: this job can push and publish, and a tag can be moved
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # Only the push step gets the token, not the dependencies that run during the build
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org/
+
+      - name: Validate version input
+        run: |
+          [[ "$VERSION_INPUT" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]] ||
+            { echo "'$VERSION_INPUT' is neither patch, minor or major nor a version such as 0.2.0"; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Set the version
+        id: bump
+        run: |
+          npm version "$VERSION_INPUT" --no-git-tag-version --allow-same-version
+          echo "new_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the version has no tag yet
+        env:
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+        run: |
+          tag=$(git ls-remote --tags origin "refs/tags/$NEW_VERSION")
+          [ -z "$tag" ] || { echo "Tag $NEW_VERSION already exists"; exit 1; }
+
+      - name: Build and check the piece
+        run: npm run check
+
+      # Trusted publishing needs npm 11.5.1 or newer; pinned so that a new npm cannot change the release
+      - name: Update npm
+        run: npm install -g npm@11.6.2
+
+      - name: Commit the version bump
+        env:
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR@users.noreply.github.com"
+          git add package.json package-lock.json
+          git diff --cached --quiet || git commit -m "Release $NEW_VERSION"
+
+      # A rejected push after publishing would leave an npm version without commit or tag
+      - name: Check that main did not move
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD ||
+            { echo "main moved since this run started: start the release again"; exit 1; }
+
+      # Push only after publishing: a failed publish leaves no commit or tag behind.
+      # npm refuses to publish a prerelease as "latest".
+      # dist/package is the bundle: the repository itself is private in package.json, so it cannot be published.
+      - name: Publish to npm
+        env:
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+        run: |
+          case "$NEW_VERSION" in
+            *-*) npm publish ./dist/package --provenance --access public --tag next ;;
+            *) npm publish ./dist/package --provenance --access public ;;
+          esac
+
+      - name: Tag and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+        run: |
+          gh auth setup-git
+          git tag "$NEW_VERSION"
+          git push --atomic origin HEAD "$NEW_VERSION"
+
+      # The gh CLI, not a third-party action: this job can push and publish
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          case "$NEW_VERSION" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
+          if [ -n "$RELEASE_NOTES" ]; then
+            gh release create "$NEW_VERSION" --verify-tag --title "$NEW_VERSION" $prerelease --notes "$RELEASE_NOTES"
+          else
+            gh release create "$NEW_VERSION" --verify-tag --title "$NEW_VERSION" $prerelease --generate-notes
+          fi

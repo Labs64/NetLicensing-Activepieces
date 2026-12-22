@@ -81,6 +81,8 @@ const REQUESTS: Array<[string, Record<string, unknown>, string]> = [
   ['list_licensing_models', {}, 'GET utility/licensingModels'],
 ];
 
+const TABLE = '<div class="nlic-pricing-table"></div>';
+
 describe('actions', () => {
   it('has one action per operation, and the custom call', () => {
     expect(Object.keys(actions).sort()).toEqual(
@@ -89,7 +91,7 @@ describe('actions', () => {
   });
 
   it.each(REQUESTS)('%s', async (name, values, expected) => {
-    const sent = fakeFetch({});
+    const sent = fakeFetch(name === 'render_pricing_table' ? { body: TABLE } : {});
     await run(name, values);
     expect(sent.map((r) => `${r.method} ${r.path}`)).toEqual([expected]);
   });
@@ -99,6 +101,24 @@ describe('actions', () => {
       expect(action.description, action.name).toBeTruthy();
       expect(action.displayName, action.name).toBeTruthy();
     }
+  });
+});
+
+describe('pricing table', () => {
+  it('returns the table, and refuses another page such as a sign-in page of a proxy', async () => {
+    fakeFetch({ body: TABLE }, { body: '<html>Sign in</html>' });
+    expect(await run('render_pricing_table', target)).toEqual({ html: TABLE });
+    await expect(run('render_pricing_table', target)).rejects.toThrow('is not a pricing table');
+  });
+});
+
+describe('fields every entity has', () => {
+  it('sends the number and state of a new token, and renames a notification', async () => {
+    const sent = fakeFetch({});
+    await run('create_token', { number: 'T1', active: 'false' });
+    await run('update_notification', { ...target, number: 'N2' });
+    expect(sent[0].form).toMatchObject({ number: ['T1'], active: ['false'] });
+    expect(sent[1].form).toEqual({ number: ['N2'] });
   });
 });
 

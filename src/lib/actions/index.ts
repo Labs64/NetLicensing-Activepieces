@@ -277,7 +277,7 @@ function listProps(resource: string): InputPropertyMap {
       : {
           sortorder: Property.ShortText({
             displayName: 'Sort By',
-            description: 'Property to sort by, for example number',
+            description: 'Property to sort by, such as number. NetLicensing rejects a property it cannot sort by.',
             required: false,
           }),
           sortdirection: Property.StaticDropdown<string>({

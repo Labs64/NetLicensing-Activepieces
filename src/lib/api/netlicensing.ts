@@ -252,6 +252,10 @@ const CHECK_NUMBER = 'Check that the number entered exists';
 const CHECK_BASE_URL = 'Check the Base URL of the connection';
 const NOT_FOUND = /not found|does not exist/i;
 
+/** The API reports a missing entity as 400 with a message. */
+export const isMissing = (error: NetLicensingError) =>
+  error.status === 404 || (error.status === 400 && NOT_FOUND.test(error.message));
+
 /** What to do about the statuses whose message alone does not say it. */
 function errorHint(status: number, retryAfter?: string): string {
   if (status === 401) return 'Check the API key in the connection';
@@ -410,8 +414,11 @@ export const MAX_RESULTS = MAX_PAGES * PAGE_SIZE;
 const PAGING = ['page', 'items', 'sortorder', 'sortdirection'];
 
 /**
- * The filters each list applies. NetLicensing ignores any other name and returns
- * every entry, so those are matched here.
+ * The filters each list applies, as seen on the live API on 2026-12-22. The API
+ * description documents only licenseeNumber, exportSettings and exportAssets for
+ * products, licenseeNumber and shopOnly for transactions, and tokenType.
+ * NetLicensing ignores any other name and returns every entry, so those are
+ * matched here.
  */
 const API_FILTERS: Record<string, string[]> = {
   product: ['active', 'licenseeNumber', 'exportSettings', 'exportAssets'],
@@ -607,7 +614,15 @@ export async function executeOperation(
           response.status,
         );
       }
-      return { html: String(response.body) };
+      const html = String(response.body);
+      // The container of the table, see https://netlicensing.io/wiki/pricing-table
+      if (!html.includes('nlic-pricing-table')) {
+        throw new NetLicensingError(
+          `The answer (HTTP ${response.status}) is not a pricing table of NetLicensing. ${CHECK_BASE_URL}`,
+          response.status,
+        );
+      }
+      return { html };
     }
     default:
       throw new Error(`Operation "${operation}" is not implemented`);

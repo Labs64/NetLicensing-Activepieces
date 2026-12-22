@@ -28,11 +28,24 @@ await build({
 writeFileSync(
   'dist/package/package.json',
   JSON.stringify(
-    { name, version, description, license, author, homepage, repository, type, main, dependencies: {} },
+    {
+      name,
+      version,
+      description,
+      license,
+      author,
+      homepage,
+      repository,
+      type,
+      main,
+      dependencies: {},
+      // A scoped package is private by default.
+      publishConfig: { access: 'public' },
+    },
     null,
     2,
   ),
 );
-copyFileSync('LICENSE', 'dist/package/LICENSE');
+for (const file of ['LICENSE', 'README.md']) copyFileSync(file, `dist/package/${file}`);
 
 execFileSync('npm', ['pack', './dist/package', '--pack-destination', 'dist'], { stdio: 'inherit' });
